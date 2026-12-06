@@ -9,14 +9,16 @@ require_once('get_host_info.inc');
 require_once('rabbitMQLib.inc');
 require_once(__DIR__ . '/pokemonData.php');
 require_once(__DIR__ . '/mailService.php'); //sendEmail() for send_email
+require_once(__DIR__ . '/../shared/logger.php'); //sendLog() for decentralized logging
 
 function requestProcessor($request)
 {
     echo "received request" . PHP_EOL;
 
     if (!is_array($request) || !isset($request['type']))
-    {
-        return array(
+    {    
+       	  sendLog("WARNING", "dmz: bad request, missing type");
+	  return array(
             "success" => false,
             "message" => "Missing message type",
             "code" => 1
@@ -24,7 +26,7 @@ function requestProcessor($request)
     }
 
     echo "processing type: " . $request['type'] . PHP_EOL;
-
+    sendLog("INFO", "dmz received " . $request['type']); //every request is noted in app.log
     //Confirm dmz route works
     switch ($request['type'])
     {
@@ -37,14 +39,20 @@ function requestProcessor($request)
         case "get_card_prices":
             if (!isset($request['cardId']))
             {
+		sendLog("WARNING", "get_card_prices is missing card Id"); //log if missing card id when calling get_card_prices
                 return array(
                     "success" => false,
                     "message" => "Missing cardId",
                     "code" => 2
                 );
             }
-            return getCardPrices($request['cardId']);
-
+	$result = getCardPrices($request['cardId']);
+	if (empty($result['success']))
+	{
+		sendLog("ERROR", "get_card_prices failed: ". ($result['message'] ?? "no message"));
+	}
+	return $result;
+	
         case "card_search":
             if (!isset($request['cardName']) || trim($request['cardName']) === "")
             {
@@ -54,8 +62,12 @@ function requestProcessor($request)
                     "code" => 2
                 );
             }
-            return cardSearch($request['cardName']);
-
+	    $result = cardSearch($request['cardName']);
+	    if (empty($result['success'])) //log if api call failed
+	    {
+		sendLog("ERROR", "card_search failed ". ($result['message'] ?? "no message"));
+	    }
+	    return $result;
         case "get_set_cards":
 	    if (!isset($request['setId'], $request['page']))
 	    {
@@ -88,8 +100,12 @@ function requestProcessor($request)
             }
 
             //sendEmail() returns contract array (success or code 9)
-            return sendEmail($request['toEmail'], $request['subject'], $request['body']);
-
+            $result = sendEmail($request['toEmail'], $request['subject'], $request['body']);
+	    if (empty($result['succes']))
+	    {
+		sendLog("ERROR", "send_email failed " . ($result['message'] ?? "no message")); //log if failed email send
+	    }
+	    return $result;
         default:
             return array(
                 "success" => false,
