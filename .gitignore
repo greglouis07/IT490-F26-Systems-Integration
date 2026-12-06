@@ -4,3 +4,4 @@ githappensRabbitMQ.ini
 githappensDatabase.ini
 pokemonApi.ini
 githappensEmail.ini
+shared/logger.ini
