@@ -173,7 +173,7 @@ class rabbitMQClient
 		$uid = $response->getCorrelationId();
 		if (!isset($this->response_queue[$uid]))
 		{
-		  echo  "unknown uid\n";
+		  $this->conn_queue->nack($response->getDeliveryTag(), AMQP_REQUEUE);
 		  return true;
 		}
     $this->conn_queue->ack($response->getDeliveryTag());
