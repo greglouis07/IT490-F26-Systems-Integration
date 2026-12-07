@@ -14,3 +14,4 @@ deployment/scripts/*.bak
 /deployment/staging/*
 /deployment/backups/*
 /deployment/local-test/
+/deployment/logs/

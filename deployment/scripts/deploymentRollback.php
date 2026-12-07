@@ -1,5 +1,6 @@
 <?php
 
+require_once __DIR__ . "/deploymentLogger.php";
 echo "Git Happens Deployment Rollback\n";
 echo "Environment: QA\n";
 echo "Mode: LOCAL TEST ONLY\n";
@@ -81,7 +82,36 @@ try {
     echo "Target: frontend-qa (LOCAL SIMULATION)\n";
     echo "Rollback completed.\n";
 
+logDeployment(
+    "QA-TEST-001",
+    "qa-test-v1",
+    "1.0.0",
+    "QA",
+    "frontend-qa",
+    "ROLLBACK_SUCCESS",
+    "Previous application restored from backup: " . basename($latestBackup)
+);
+
 } catch (Throwable $e) {
     echo "ERROR: " . $e->getMessage() . "\n";
+
+    try {
+        logDeployment(
+            "QA-TEST-001",
+            "qa-test-v1",
+            "1.0.0",
+            "QA",
+            "frontend-qa",
+            "ROLLBACK_FAILED",
+            $e->getMessage()
+        );
+
+        echo "Rollback failure recorded in log.\n";
+
+    } catch (Throwable $logError) {
+        echo "WARNING: Could not record rollback failure: " .
+            $logError->getMessage() . "\n";
+    }
+
     exit(1);
 }

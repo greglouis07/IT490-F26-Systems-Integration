@@ -1,5 +1,6 @@
 <?php
 
+require_once __DIR__ . "/deploymentLogger.php";
 echo "Git Happens Deployment Installer\n";
 echo "Environment: QA\n";
 echo "Mode: LOCAL TEST ONLY\n";
@@ -127,8 +128,40 @@ if ($simulateFailure || !rename($stagingDir, $targetDir)) {
     echo "Target: frontend-qa (LOCAL SIMULATION)\n";
     echo "Deployment completed.\n";
 
+logDeployment(
+    $manifest["deployment_id"],
+    $manifest["bundle_name"],
+    $manifest["version"],
+    $manifest["environment"],
+    $manifest["target_server"],
+    "SUCCESS",
+    "Application installed successfully in local QA simulation"
+);
+
+
+
 } catch (Throwable $e) {
     echo "ERROR: " . $e->getMessage() . "\n";
+
+// Record the failed deployment.
+try {
+    logDeployment(
+        $manifest["deployment_id"] ?? "unknown",
+        $manifest["bundle_name"] ?? $packageName,
+        $manifest["version"] ?? "unknown",
+        $manifest["environment"] ?? "QA",
+        $manifest["target_server"] ?? "frontend-qa",
+        "FAILED",
+        $e->getMessage()
+    );
+
+    echo "Deployment failure recorded in log.\n";
+
+} catch (Throwable $logError) {
+    echo "WARNING: Could not record deployment failure: " .
+        $logError->getMessage() . "\n";
+}
+
 
     // Clean up leftover staging files after a failed deployment.
     if (
