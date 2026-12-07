@@ -172,11 +172,19 @@ if ($localInstallEnabled) {
     }
 
 } catch (Throwable $e) {
-    echo "Deployment processing failed: " . $e->getMessage() . "\n";
+    echo "ERROR: Deployment processing failed\n";
+    echo "Reason: " . $e->getMessage() . "\n";
 
-    // Requeue failed messages during testing
+    if ($localInstallEnabled) {
+        echo "WARNING: Local installation did not complete successfully.\n";
+    } else {
+        echo "WARNING: Deployment request validation failed.\n";
+    }
+
+    // Preserve failed messages during development.
     $queue->nack($deliveryTag, AMQP_REQUEUE);
-    echo "Message returned to queue after failure.\n";
+
+    echo "Message returned to RabbitMQ for investigation.\n";
 }
 
 } // End of message check

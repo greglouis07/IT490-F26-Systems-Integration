@@ -10,12 +10,44 @@ $packageName = "qa-test-v1";
 $packageDir = $baseDir . "/packages/" . $packageName;
 $manifestFile = $packageDir . "/manifest.json";
 $targetDir = $baseDir . "/local-test/frontend-qa";
+$stagingDir = $baseDir . "/staging/frontend-qa";
 $backupDir = $baseDir . "/backups";
 
+function copyDirectory($source, $destination) {
+    if (!is_dir($source) || is_link($source)) {
+        throw new Exception("Invalid source directory.");
+    }
+
+    if (!is_dir($destination) && !mkdir($destination, 0775, true)) {
+        throw new Exception("Cannot create directory: " . $destination);
+    }
+
+    $items = new FilesystemIterator($source);
+
+    foreach ($items as $item) {
+        $sourcePath = $item->getPathname();
+        $destinationPath = $destination . "/" . $item->getFilename();
+
+        if ($item->isLink()) {
+            throw new Exception("Symbolic links are not allowed.");
+        }
+
+        if ($item->isDir()) {
+            copyDirectory($sourcePath, $destinationPath);
+        } elseif ($item->isFile()) {
+            if (!copy($sourcePath, $destinationPath)) {
+                throw new Exception("Failed to copy: " . $item->getFilename());
+            }
+        } else {
+            throw new Exception("Unsupported package item.");
+        }
+    }
+}
+
 try {
-    // Validate package before installation
+    // Validate package and manifest.
     if (!is_dir($packageDir) || !is_file($manifestFile)) {
-        throw new Exception("Deployment package or manifest missing.");
+        throw new Exception("Package or manifest missing.");
     }
 
     $manifest = json_decode(
@@ -37,37 +69,60 @@ try {
 
     echo "SUCCESS: Deployment package validated\n";
 
-    // Create target and backup directories
-    if (!is_dir($targetDir) && !mkdir($targetDir, 0775, true)) {
-        throw new Exception("Could not create target directory.");
+    // Prepare directories.
+    foreach ([$stagingDir, $backupDir, dirname($targetDir)] as $dir) {
+        if (!is_dir($dir) && !mkdir($dir, 0775, true)) {
+            throw new Exception("Cannot create deployment directory.");
+        }
     }
 
-    if (!is_dir($backupDir) && !mkdir($backupDir, 0775, true)) {
-        throw new Exception("Could not create backup directory.");
+    // Staging must be empty before copying new files.
+    if (count(scandir($stagingDir)) > 2) {
+        throw new Exception("Staging directory is not empty.");
     }
 
-    // Back up existing application
-    $existingFile = $targetDir . "/index.html";
+    copyDirectory($packageDir, $stagingDir);
 
-    if (is_file($existingFile)) {
-        $backupFile = $backupDir . "/frontend-qa-" .
-            date("Ymd-His") . ".html";
+    echo "SUCCESS: Package copied to staging\n";
 
-        if (!copy($existingFile, $backupFile)) {
-            throw new Exception("Backup failed.");
+    // Back up the complete existing application.
+    if (is_dir($targetDir)) {
+        $backupPath = $backupDir . "/frontend-qa-" .
+            date("Ymd-His") . "-" . bin2hex(random_bytes(4));
+
+        if (!rename($targetDir, $backupPath)) {
+            throw new Exception("Could not back up previous installation.");
         }
 
-        echo "SUCCESS: Previous installation backed up\n";
-    } else {
-        echo "INFO: No previous installation to back up\n";
+        echo "SUCCESS: Previous application backed up\n";
     }
 
-    // Install new application
-    if (!copy($packageDir . "/index.html", $existingFile)) {
-        throw new Exception("Installation failed.");
+// Activate the staged application.
+$simulateFailure = false; // LOCAL TEST ONLY
+
+if ($simulateFailure || !rename($stagingDir, $targetDir)) {
+    echo "ERROR: New application activation failed.\n";
+
+    // Restore the previous installation if a backup exists.
+    if (isset($backupPath) && is_dir($backupPath)) {
+
+        echo "Attempting automatic recovery...\n";
+
+        if (!rename($backupPath, $targetDir)) {
+            throw new Exception(
+                "Automatic recovery failed. Previous application is preserved at: " .
+                $backupPath
+            );
+        }
+
+        echo "SUCCESS: Previous application restored automatically.\n";
     }
 
-    echo "SUCCESS: Application installed locally\n";
+    throw new Exception(
+        "Deployment failed. New application was not installed."
+    );
+}
+    echo "SUCCESS: Complete application installed locally\n";
     echo "Version: " . $manifest["version"] . "\n";
     echo "Target: frontend-qa (LOCAL SIMULATION)\n";
     echo "Deployment completed.\n";
