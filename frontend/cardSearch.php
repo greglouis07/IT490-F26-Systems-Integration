@@ -36,6 +36,7 @@ set_include_path(
 require_once('path.inc');
 require_once('get_host_info.inc');
 require_once('rabbitMQLib.inc');
+require_once('logger.php') //sendLog requiremnt for decentralized logging.l
 
 // Locate RabbitMQ configuration
 $configFile = $projectRoot . "/shared/githappensRabbitMQ.ini";
@@ -93,6 +94,7 @@ if ($authResponse["success"] !== true) {
     unset($authClient);
 
 } catch (Throwable $error) {
+    sendLog("ERROR", "frontend cardSearch failed " . $error->getMessage()); //log for card search error decentralized logging.
     error_log("Card search session error: " . $error->getMessage());
 
     http_response_code(503);
@@ -131,6 +133,7 @@ try {
     echo json_encode($response);
 
 } catch (Throwable $error) {
+    sendLog("ERROR", "frontend cardSearch failed " . $error->getMessage()); //log for cardSearch error decentralized logging."
     error_log("Card search error: " . $error->getMessage());
 
     http_response_code(503);
