@@ -129,5 +129,42 @@ if ($simulateFailure || !rename($stagingDir, $targetDir)) {
 
 } catch (Throwable $e) {
     echo "ERROR: " . $e->getMessage() . "\n";
+
+    // Clean up leftover staging files after a failed deployment.
+    if (
+        isset($stagingDir, $baseDir) &&
+        $stagingDir === $baseDir . "/staging/frontend-qa" &&
+        is_dir($stagingDir) &&
+        !is_link($stagingDir)
+    ) {
+        try {
+            $iterator = new RecursiveIteratorIterator(
+                new RecursiveDirectoryIterator(
+                    $stagingDir,
+                    FilesystemIterator::SKIP_DOTS
+                ),
+                RecursiveIteratorIterator::CHILD_FIRST
+            );
+
+            foreach ($iterator as $item) {
+                if ($item->isDir() && !$item->isLink()) {
+                    if (!rmdir($item->getPathname())) {
+                        throw new Exception("Could not remove staging directory.");
+                    }
+                } else {
+                    if (!unlink($item->getPathname())) {
+                        throw new Exception("Could not remove staging file.");
+                    }
+                }
+            }
+
+            echo "SUCCESS: Staging files cleaned up\n";
+
+        } catch (Throwable $cleanupError) {
+            echo "WARNING: Staging cleanup failed: "
+                . $cleanupError->getMessage() . "\n";
+        }
+    }
+
     exit(1);
 }
