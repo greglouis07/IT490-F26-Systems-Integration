@@ -17,7 +17,14 @@ $settings = $config["deploymentQA"];
 echo "Git Happens Deployment Listener\n";
 echo "Environment: QA\n";
 echo "Queue: " . $settings["QUEUE"] . "\n";
-echo "Mode: TEST ONLY\n";
+$localInstallEnabled = false;
+
+echo "Mode: " . (
+    $localInstallEnabled
+        ? "LOCAL INSTALL TEST"
+        : "VALIDATION ONLY"
+) . "\n";
+
 
 try {
     $connection = new AMQPConnection([
@@ -69,16 +76,112 @@ if ($message === false || $message === null) {
         echo "Environment: " . ($data["environment"] ?? "missing") . "\n";
         echo "Target server: " . ($data["target_server"] ?? "missing") . "\n";
 
-    } catch (Throwable $e) {
-        echo "Invalid deployment message: " . $e->getMessage() . "\n";
-    } finally {
-        // Return the message to RabbitMQ. Do not deploy or remove it.
-        $queue->nack($deliveryTag, AMQP_REQUEUE);
-        echo "Message returned to queue. No files installed.\n";
+// Validate the deployment request
+$requiredFields = [
+    "deployment_id",
+    "bundle_name",
+    "version",
+    "environment",
+    "target_server"
+];
+
+foreach ($requiredFields as $field) {
+    if (
+        !isset($data[$field]) ||
+        !is_string($data[$field]) ||
+        trim($data[$field]) === ""
+    ) {
+        throw new Exception("Missing or invalid field: " . $field);
     }
 }
 
-    $connection->disconnect();
+if (
+    $data["environment"] !== "QA" ||
+    $data["target_server"] !== "frontend-qa"
+) {
+    throw new Exception("Invalid deployment environment or target.");
+}
+
+// Locate the local deployment package
+$packageName = $data["bundle_name"];
+
+if (!preg_match('/^[a-zA-Z0-9_-]+$/', $packageName)) {
+    throw new Exception("Invalid package name.");
+}
+
+$packageDir = __DIR__ . "/../packages/" . $packageName;
+$manifestFile = $packageDir . "/manifest.json";
+
+if (!is_file($manifestFile)) {
+    throw new Exception("Deployment package manifest not found.");
+}
+
+$manifest = json_decode(
+    file_get_contents($manifestFile),
+    true,
+    512,
+    JSON_THROW_ON_ERROR
+);
+
+// Ensure the RabbitMQ request matches the package manifest
+foreach ($requiredFields as $field) {
+    if (
+        !isset($manifest[$field]) ||
+        $manifest[$field] !== $data[$field]
+    ) {
+        throw new Exception("Manifest mismatch: " . $field);
+    }
+}
+
+echo "SUCCESS: Deployment request matches package manifest\n";
+if ($localInstallEnabled) {
+    // This installer is restricted to the local test directory.
+    $installer = __DIR__ . "/deploymentInstaller.php";
+
+    if (!is_file($installer)) {
+        throw new Exception("Deployment installer not found.");
+    }
+
+    // Run installer and capture its result.
+    $command = escapeshellarg(PHP_BINARY) . " " .
+               escapeshellarg($installer);
+
+    $output = [];
+    $exitCode = 0;
+
+    exec($command . " 2>&1", $output, $exitCode);
+
+    echo implode("\n", $output) . "\n";
+
+    if ($exitCode !== 0) {
+        throw new Exception("Local deployment installation failed.");
+    }
+
+        echo "SUCCESS: Local deployment completed\n";
+    } else {
+        echo "Mode: VALIDATION ONLY. No files installed.\n";
+    }
+
+    // Handle successful deployment processing
+    if ($localInstallEnabled) {
+        $queue->ack($deliveryTag);
+        echo "SUCCESS: Deployment message acknowledged.\n";
+    } else {
+        $queue->nack($deliveryTag, AMQP_REQUEUE);
+        echo "Message returned to queue. No files installed.\n";
+    }
+
+} catch (Throwable $e) {
+    echo "Deployment processing failed: " . $e->getMessage() . "\n";
+
+    // Requeue failed messages during testing
+    $queue->nack($deliveryTag, AMQP_REQUEUE);
+    echo "Message returned to queue after failure.\n";
+}
+
+} // End of message check
+
+$connection->disconnect();
 
 } catch (Throwable $e) {
     echo "ERROR: " . $e->getMessage() . "\n";

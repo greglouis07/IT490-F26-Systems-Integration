@@ -44,7 +44,7 @@ try {
     // Create a test deployment message.
     $message = [
         "deployment_id" => "QA-TEST-001",
-        "bundle_name" => "test-deployment",
+        "bundle_name" => "qa-test-v1",
         "version" => "1.0.0",
         "environment" => "QA",
         "target_server" => "frontend-qa"
