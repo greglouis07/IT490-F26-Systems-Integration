@@ -795,7 +795,7 @@ function requestProcessor($request)
 
        //glb9
        default:
-	sendLog("WARNING", "backend: uknown request type " . ($request['type'] ?? 'none)); //log bad request type
+	sendLog("WARNING", "backend: uknown request type " . ($request['type'] ?? 'none')); //log bad request type
            return array(
                "success" =>false,
                "message" => "Unknown request type",

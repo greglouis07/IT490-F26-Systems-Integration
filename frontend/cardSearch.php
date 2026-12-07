@@ -36,7 +36,7 @@ set_include_path(
 require_once('path.inc');
 require_once('get_host_info.inc');
 require_once('rabbitMQLib.inc');
-require_once('logger.php') //sendLog requiremnt for decentralized logging.l
+require_once('logger.php'); //sendLog requiremnt for decentralized logging.l
 
 // Locate RabbitMQ configuration
 $configFile = $projectRoot . "/shared/githappensRabbitMQ.ini";
