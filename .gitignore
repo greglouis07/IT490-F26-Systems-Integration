@@ -5,3 +5,6 @@ githappensDatabase.ini
 pokemonApi.ini
 githappensEmail.ini
 shared/logger.ini
+deployment/config/deploymentRabbitMQ.ini
+deployment/scripts/*.bak
+deployment/scripts/*.bak
