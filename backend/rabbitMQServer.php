@@ -4,6 +4,7 @@ set_include_path(get_include_path() . PATH_SEPARATOR . __DIR__ . '/../shared');
 require_once('path.inc');
 require_once('get_host_info.inc');
 require_once('rabbitMQLib.inc');
+require_once(__DIR__ . '/../shared/logger.php'); //sendLog() requirement for decentralized logging
 //glb9 moved database login to shared/githappensDatabase.ini
 $db = parse_ini_file(__DIR__ . '/../shared/githappensDatabase.ini', true);
 if ($db == false || !isset($db['database']))
@@ -668,6 +669,7 @@ function doCardSearch($cardName)
 
 function requestProcessor($request)
 {
+   sendLog("INFO", "backend request receieved " . ($request['type'] ?? 'no type'));
    echo "received request" . PHP_EOL;
 //glb9 removed password from view
 //avoid errors from strings using array
@@ -793,6 +795,7 @@ function requestProcessor($request)
 
        //glb9
        default:
+	sendLog("WARNING", "backend: uknown request type " . ($request['type'] ?? 'none)); //log bad request type
            return array(
                "success" =>false,
                "message" => "Unknown request type",
