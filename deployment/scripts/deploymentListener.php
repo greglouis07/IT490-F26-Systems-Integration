@@ -1,4 +1,10 @@
+
 <?php
+
+// Temporary deployment failures may be retried.
+class RetryableDeploymentException extends RuntimeException
+{
+}
 
 $configFile = __DIR__ . "/../config/deploymentRabbitMQ.ini";
 
@@ -153,10 +159,11 @@ if ($localInstallEnabled) {
 
     echo implode("\n", $output) . "\n";
 
-    if ($exitCode !== 0) {
-        throw new Exception("Local deployment installation failed.");
-    }
-
+if ($exitCode !== 0) {
+    throw new RetryableDeploymentException(
+        "Local deployment installation failed."
+    );
+}
         echo "SUCCESS: Local deployment completed\n";
     } else {
         echo "Mode: VALIDATION ONLY. No files installed.\n";
@@ -181,10 +188,22 @@ if ($localInstallEnabled) {
         echo "WARNING: Deployment request validation failed.\n";
     }
 
-    // Preserve failed messages during development.
+if ($e instanceof RetryableDeploymentException) {
+
+    // Return temporary failures to the original queue.
     $queue->nack($deliveryTag, AMQP_REQUEUE);
 
-    echo "Message returned to RabbitMQ for investigation.\n";
+    echo "Temporary installation failure.\n";
+    echo "Message returned to queue for retry.\n";
+
+} else {
+
+    // Send invalid deployment requests to the dead-letter queue.
+    $queue->nack($deliveryTag, AMQP_NOPARAM);
+
+    echo "Permanent deployment failure.\n";
+    echo "Message rejected and sent to the dead-letter queue.\n";
+	}
 }
 
 } // End of message check

@@ -89,6 +89,40 @@ try {
     }
 
     echo "SUCCESS: Deployment entry file exists\n";
+// Validate every file and directory in the deployment package.
+$files = new RecursiveIteratorIterator(
+    new RecursiveDirectoryIterator(
+        $packageDir,
+        FilesystemIterator::SKIP_DOTS
+    ),
+    RecursiveIteratorIterator::SELF_FIRST
+);
+
+foreach ($files as $file) {
+    $path = $file->getPathname();
+
+    // Symbolic links are not allowed in deployment packages.
+    if (is_link($path)) {
+        throw new Exception("Symbolic links are not allowed: " . $path);
+    }
+
+    // Only regular files and directories are allowed.
+    if (!$file->isFile() && !$file->isDir()) {
+        throw new Exception("Unsupported package item: " . $path);
+    }
+
+    // Prevent paths from escaping the package directory.
+    $realPath = realpath($path);
+
+    if (
+        $realPath === false ||
+        !str_starts_with($realPath, $packageRealPath . DIRECTORY_SEPARATOR)
+    ) {
+        throw new Exception("Unsafe package path: " . $path);
+    }
+}
+
+echo "SUCCESS: All package files validated\n";
     echo "SUCCESS: Package validation completed\n";
     echo "No files installed.\n";
 
