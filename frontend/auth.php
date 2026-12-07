@@ -142,7 +142,7 @@ if ($type === "register"){
 }
 
 //glb9 drop connection after 10 seconds of waiting
-ini_set("amqp.read_timeout", "10");
+ini_set("amqp.read_timeout", "15");
 
 try {
     $client = new rabbitMQClient($configFile, "databaseServer");
