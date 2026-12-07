@@ -47,7 +47,7 @@ try {
         "bundle_name" => "test-deployment",
         "version" => "1.0.0",
         "environment" => "QA",
-        "target_server" => "dmz-qa"
+        "target_server" => "frontend-qa"
     ];
 
     $exchange = new AMQPExchange($channel);

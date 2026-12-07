@@ -8,3 +8,9 @@ shared/logger.ini
 deployment/config/deploymentRabbitMQ.ini
 deployment/scripts/*.bak
 deployment/scripts/*.bak
+
+# Deployment runtime files
+/deployment/packages/*
+/deployment/staging/*
+/deployment/backups/*
+/deployment/local-test/
