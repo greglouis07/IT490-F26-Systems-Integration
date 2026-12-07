@@ -1,0 +1,15 @@
+[Unit]
+Description = Git Happens log listener: writes fanout log messages to machine local log file.
+After = network-online.target tailscaled.service
+Wants = network-online.target tailscaled.service
+
+[Service] 
+User = rahul
+ExecStart = /usr/bin/php /home/rahul/IT490-F26-Systems-Integration/shared/logListener.php
+WorkingDirectory = /home/rahul/IT490-F26-Systems-Integration/shared
+Restart =  always
+RestartSec =  5
+
+[Install]
+WantedBy =  multi-user.target
+

@@ -45,7 +45,7 @@ function sendEmail($emailDest, $emailSubject, $emailBody)
     || !isset($emailConfig['HOST'], $emailConfig['PORT'], $emailConfig['USER'],
                   $emailConfig['PASSWORD'], $emailConfig['FROM_NAME']))
     {
-        error_log("send_email: email configuration (ini) missing or incomplete");
+	sendLog("ERROR", "send_email email configuration (ini) missing or incomplete"); //log for send_email ini issue.
         return array("success" => false, "message" => "Mailer is not configured", "code" => 9);
     }
 
@@ -75,7 +75,7 @@ function sendEmail($emailDest, $emailSubject, $emailBody)
     //runs if send() fails
     catch (Exception $e)
     {
-        error_log("send_email failed: " . $mail->ErrorInfo);   // failure reason sent to logs
+	sendLog("ERROR", "send_email failed ". $mail->ErrorInfo); // log for send email failure cause.
         return array("success" => false, "message" => "Email was not able to be sent", "code" => 9);
     }
 }

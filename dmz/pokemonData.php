@@ -16,7 +16,7 @@ $apiKey = $apiConfig['pokemon_api']['api_key'];
 //Initializing new cURL session
 $ch = curl_init();
 
-//Set  cURL URL 
+//Set  cURL URL
 curl_setopt($ch, CURLOPT_URL, $apiUrl . '/cards/' . $cardId . '/prices');
 
 //Setting to have cURL return the response in string instead of a direct output.
@@ -29,7 +29,7 @@ curl_setopt($ch, CURLOPT_HTTPHEADER, [
 
 
 //Set a timer so script doesnt hang 
-curl_setopt($ch, CURLOPT_TIMEOUT, 15);
+curl_setopt($ch, CURLOPT_TIMEOUT, 8);
 
 $apiResponse = curl_exec($ch);
 
@@ -87,7 +87,7 @@ function cardSearch($cardName)
 	curl_setopt($ch, CURLOPT_URL, $api_Url . '/search?q=' . urlencode($cardName) . '&game=pokemon');
 	curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
 	curl_setopt($ch, CURLOPT_HTTPHEADER, ["X-API-Key: " . $api_Key]);
-	curl_setopt($ch, CURLOPT_TIMEOUT, 15);
+	curl_setopt($ch, CURLOPT_TIMEOUT, 8);
 	
 	$apiResponse = curl_exec($ch);
 	$httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
