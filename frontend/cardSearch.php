@@ -1,5 +1,8 @@
 <?php
-header("Content-Type: application/json");
+ini_set("display_errors", "0");
+ini_set("log_errors", "1");
+ob_start();
+
 // Enable only when explicitly configured for local testing
 $localTesting =
    
@@ -70,17 +73,22 @@ try {
         "sessionId" => $sessionId
     ]);
 
-    if (!is_array($authResponse) ||
-        ($authResponse["success"] ?? false) !== true) {
-        http_response_code(401);
+if (!is_array($authResponse) ||
+    !isset($authResponse["success"])) {
+    throw new Exception("Invalid authentication response.");
+}
 
-        echo json_encode([
-            "success" => false,
-            "message" => "Your session is invalid or expired."
-        ]);
-        exit;
-    }
+if ($authResponse["success"] !== true) {
+    http_response_code(401);
+    ob_clean();
 
+    echo json_encode([
+        "success" => false,
+        "code" => 401,
+        "message" => "Your session is invalid or expired."
+    ]);
+    exit;
+}
     //glb9 FIXING CLASH WITH CARD SEARCH close session client
     unset($authClient);
 
@@ -88,14 +96,15 @@ try {
     error_log("Card search session error: " . $error->getMessage());
 
     http_response_code(503);
+    ob_clean();
 
     echo json_encode([
         "success" => false,
-        "message" => "Authentication service is unavailable: " . $error->getMessage()
+        "code" => 9,
+        "message" => "Authentication service is temporarily unavailable. Please try again."
     ]);
     exit;
 }
-
 }
 
 // Prepare Pokemon search request
@@ -125,11 +134,14 @@ try {
     error_log("Card search error: " . $error->getMessage());
 
     http_response_code(503);
+    ob_clean();
 
     echo json_encode([
         "success" => false,
-        "message" => "Pokemon search service is currently unavailable: " . $error->getMessage()
+        "code" => 9,
+        "message" => "Pokemon search service is temporarily unavailable. Please try again."
     ]);
 }
 
+exit;
 exit;
