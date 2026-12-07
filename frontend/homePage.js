@@ -638,7 +638,6 @@ loadWatchlist();
 // ---------------------------------------------
 // SESSION VALIDATION
 // ---------------------------------------------
-
 // Check whether the user has a valid session
 async function validateSession() {
     try {
@@ -651,18 +650,30 @@ async function validateSession() {
             })
         });
 
-        const data = await response.json();
-
-        if (!response.ok || !data.success) {
+        if (response.status === 401) {
+            console.log("Session expired or invalid. Redirecting to login.");
             window.location.replace("index.html");
+            return;
         }
 
+        if (!response.ok) {
+            console.error("Session validation server error:", response.status);
+            return;
+        }
+
+        const data = await response.json();
+
+        if (!data.success) {
+            console.error("Unexpected session validation response:", data.message);
+            return;
+        }
+
+        console.log("Session validated successfully.");
+
     } catch (error) {
-        console.error("Session validation failed:", error);
-        window.location.replace("index.html");
+        console.error("Unable to validate session:", error);
     }
 }
-
 
 // ---------------------------------------------
 // LOG OUT

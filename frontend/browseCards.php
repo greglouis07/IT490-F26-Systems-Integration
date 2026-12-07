@@ -1,5 +1,10 @@
 <?php
-header("Content-Type: application/json");
+ini_set("display_errors", "0");
+ini_set("log_errors", "1");
+ob_start();
+
+header("Content-Type: application/json; charset=utf-8");
+
 
 // Only accept POST requests
 if ($_SERVER["REQUEST_METHOD"] !== "POST") {
@@ -84,28 +89,36 @@ try {
 
     unset($authClient);
 
-    if (!is_array($authResponse) ||
-        ($authResponse["success"] ?? false) !== true) {
+if (!is_array($authResponse) ||
+    !isset($authResponse["success"])) {
+    throw new Exception("Invalid authentication response.");
+}
 
-        http_response_code(401);
-        echo json_encode([
-            "success" => false,
-            "message" => "Your session is invalid or expired."
-        ]);
-        exit;
-    }
+if ($authResponse["success"] !== true) {
+    http_response_code(401);
+    ob_clean();
+
+    echo json_encode([
+        "success" => false,
+        "code" => 401,
+        "message" => "Your session is invalid or expired."
+    ]);
+    exit;
+}
 
 } catch (Throwable $error) {
     error_log("Browse authentication error: " . $error->getMessage());
 
     http_response_code(503);
+    ob_clean();
+
     echo json_encode([
         "success" => false,
-        "message" => "Authentication service unavailable."
+        "code" => 9,
+        "message" => "Authentication service is temporarily unavailable. Please try again."
     ]);
     exit;
 }
-
 // Retrieve saved cards through RabbitMQ
 try {
     $client = new rabbitMQClient($configFile, "databaseServer");
@@ -125,11 +138,12 @@ try {
     error_log("Browse cards error: " . $error->getMessage());
 
     http_response_code(503);
+    ob_clean();
 
     echo json_encode([
         "success" => false,
-        "message" => "Unable to load browsing cards."
+        "code" => 9,
+        "message" => "Card browsing service is temporarily unavailable. Please try again."
     ]);
 }
-
 exit;
