@@ -44,6 +44,45 @@ try {
 
     echo "Backup found: " . basename($latestBackup) . "\n";
 
+// Read deployment information from the backup manifest.
+$backupManifestFile = $latestBackup . "/manifest.json";
+
+$rollbackInfo = [
+    "deployment_id" => "unknown",
+    "bundle_name" => "unknown",
+    "version" => "unknown",
+    "environment" => "QA",
+    "target_server" => "frontend-qa"
+];
+
+if (is_file($backupManifestFile)) {
+    $backupManifest = json_decode(
+        file_get_contents($backupManifestFile),
+        true,
+        512,
+        JSON_THROW_ON_ERROR
+    );
+
+    if (!is_array($backupManifest)) {
+        throw new Exception("Invalid backup manifest.");
+    }
+
+    foreach ($rollbackInfo as $field => $default) {
+        if (isset($backupManifest[$field]) &&
+            is_string($backupManifest[$field]) &&
+            trim($backupManifest[$field]) !== "") {
+            $rollbackInfo[$field] = $backupManifest[$field];
+        }
+    }
+}
+
+if (
+    $rollbackInfo["environment"] !== "QA" ||
+    $rollbackInfo["target_server"] !== "frontend-qa"
+) {
+    throw new Exception("Backup target does not match frontend QA.");
+}
+
     if (!is_dir($targetDir) || is_link($targetDir)) {
         throw new Exception("Current installation is missing or unsafe.");
     }
@@ -97,11 +136,11 @@ logDeployment(
 
     try {
         logDeployment(
-            "QA-TEST-001",
-            "qa-test-v1",
-            "1.0.0",
-            "QA",
-            "frontend-qa",
+            $rollbackInfo["deployment_id"] ?? "unknown",
+            $rollbackInfo["bundle_name"] ?? "unknown",
+            $rollbackInfo["version"] ?? "unknown",
+            $rollbackInfo["environment"] ?? "QA",
+            $rollbackInfo["target_server"] ?? "frontend-qa",
             "ROLLBACK_FAILED",
             $e->getMessage()
         );
