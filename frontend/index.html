@@ -92,6 +92,25 @@
                 </p>
             </section>
 
+            <!-- 2FA Code Section -->
+            <section id="twofactor-section" hidden>
+                <h2>Check Your Email</h2>
+
+                <form id="twofactor-form">
+
+                    <div class="auth-input-group">
+                        <label for="twofactor-code">Login Code</label>
+                        <input type="text" id="twofactor-code" name="twoFactorCode" placeholder="Enter the 6 digit code"
+                            inputmode="numeric" maxlength="6" autocomplete="one-time-code" required>
+                    </div>
+
+                    <button type="submit" class="auth-button">
+                        Verify
+                    </button>
+
+                </form>
+            </section>
+
             <!-- Authentication Messages -->
             <p id="auth-message" role="status" aria-live="polite"></p>
 
