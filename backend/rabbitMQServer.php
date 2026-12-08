@@ -95,6 +95,45 @@ function doLogin($username, $password)
            "code" => 3
        );
    }
+
+   //2FA 6 digit code
+   $code = str_pad((string) random_int(0, 999999), 6, "0", STR_PAD_LEFT);
+   $codeHash = password_hash($code, PASSWORD_DEFAULT);
+   //one code per user, a new login overwrites the old code
+   $stmt = $mysqli->prepare(
+       "REPLACE INTO twoFactorCodes (user_id, code_hash, attempts, expires_at) VALUES (?, ?, 0, DATE_ADD(NOW(), INTERVAL 10 MINUTE))"
+   );
+   $stmt->bind_param("is", $user['id'], $codeHash);
+   $stmt->execute();
+   $stmt->close();
+   $mysqli->close();
+
+   //send the code through the DMZ
+   $dmzClient = new rabbitMQClient("githappensRabbitMQ.ini", "dmzServer");
+   $email = $dmzClient->send_request(array(
+       "type" => "send_email",
+       "toEmail" => $user['email'],
+       "subject" => "Git Happens login code",
+       "body" => "Your Git Happens login code is " . $code . ". It expires in 10 minutes."
+   ));
+   unset($dmzClient);
+
+   if (!is_array($email) || empty($email['success']))
+   {
+       return array(
+           "success" => false,
+           "message" => "Could not send login code",
+           "code" => 9
+       );
+   }
+   return array(
+       "success" => true,
+       "message" => "Login code sent to your email",
+       "twoFactorRequired" => true,
+       "username" => $user['username']
+   );
+
+   /*
    //glb9 create backend session 1 hour expiration
    $sessionId = bin2hex(random_bytes(32));
    $stmt = $mysqli->prepare(
@@ -114,7 +153,120 @@ function doLogin($username, $password)
            "email" => $user['email']
        )
    );
+   */
 }
+
+//2FA check the code, create the session if it matches
+function doVerifyTwoFactor($username, $code)
+{
+   global $DB_HOST, $DB_USER, $DB_PASSWORD, $DB_NAME, $DB_PORT;
+   if (!is_string($username) || !is_string($code) ||
+       $username == "" || strlen($username) > 30 ||
+       !preg_match('/^[0-9]{6}$/', $code))
+   {
+       return array(
+           "success" => false,
+           "message" => "Invalid username or code",
+           "code" => 3
+       );
+   }
+
+   $mysqli = new mysqli(
+       $DB_HOST,
+       $DB_USER,
+       $DB_PASSWORD,
+       $DB_NAME,
+       $DB_PORT
+   );
+   //expiry check
+   $stmt = $mysqli->prepare(
+       "SELECT u.id, u.username, u.email, t.code_hash, t.attempts, (t.expires_at > NOW()) AS notExpired
+        FROM users u
+        JOIN twoFactorCodes t ON t.user_id = u.id
+        WHERE u.username = ?"
+   );
+   if (!$stmt)
+   {
+       $mysqli->close();
+       return array(
+           "success" => false,
+           "message" => "Database query failed",
+           "code" => 9
+       );
+   }
+   $stmt->bind_param("s", $username);
+   $stmt->execute();
+   $result = $stmt->get_result();
+   if ($result->num_rows === 0)
+   {
+       $stmt->close();
+       $mysqli->close();
+       return array(
+           "success" => false,
+           "message" => "Invalid username or code",
+           "code" => 3
+       );
+   }
+   $row = $result->fetch_assoc();
+   $stmt->close();
+
+   //expired or 5 wrong tries
+   if (!$row['notExpired'] || $row['attempts'] >= 5)
+   {
+       $stmt = $mysqli->prepare("DELETE FROM twoFactorCodes WHERE user_id = ?");
+       $stmt->bind_param("i", $row['id']);
+       $stmt->execute();
+       $stmt->close();
+       $mysqli->close();
+       return array(
+           "success" => false,
+           "message" => "Code expired, please log in again",
+           "code" => 3
+       );
+   }
+
+   //wrong code count
+   if (!password_verify($code, $row['code_hash']))
+   {
+       $stmt = $mysqli->prepare("UPDATE twoFactorCodes SET attempts = attempts + 1 WHERE user_id = ?");
+       $stmt->bind_param("i", $row['id']);
+       $stmt->execute();
+       $stmt->close();
+       $mysqli->close();
+       return array(
+           "success" => false,
+           "message" => "Invalid username or code",
+           "code" => 3
+       );
+   }
+
+   //good code check
+   $stmt = $mysqli->prepare("DELETE FROM twoFactorCodes WHERE user_id = ?");
+   $stmt->bind_param("i", $row['id']);
+   $stmt->execute();
+   $stmt->close();
+
+   //create backend session 1 hour expiration
+   $sessionId = bin2hex(random_bytes(32));
+   $stmt = $mysqli->prepare(
+       "INSERT INTO sessions (sessionId, user_id, expires_at) VALUES (?, ?, DATE_ADD(NOW(), INTERVAL 1 HOUR))"
+   );
+   $stmt->bind_param("si", $sessionId, $row['id']);
+   $stmt->execute();
+   $stmt->close();
+   $mysqli->close();
+   return array(
+       "success" => true,
+       "message" => "Login successful",
+       "sessionId" => $sessionId,
+       "user" => array(
+           "id" => $row['id'],
+           "username" => $row['username'],
+           "email" => $row['email']
+       )
+   );
+}
+
 //glb9 registration, validation
 function doRegister($username, $email, $password)
 {
@@ -723,6 +875,24 @@ function requestProcessor($request)
            echo "sending reply:" . PHP_EOL;
            var_dump($response);
            return $response;
+        case "verify_2fa":
+            //2FA frontend sends username
+            if (empty($request['username']) || empty($request['twoFactorCode']))
+           {
+               return array(
+                   "success" => false,
+                   "message" => "Username and code are required",
+                   "code" => 2
+               );
+           }
+           $response = doVerifyTwoFactor(
+               $request['username'],
+               (string) $request['twoFactorCode']
+           );
+           echo "sending reply:" . PHP_EOL;
+           var_dump($response);
+           return $response;
+
        case "validate_session":
            //glb9
            if (empty($request['sessionId']))

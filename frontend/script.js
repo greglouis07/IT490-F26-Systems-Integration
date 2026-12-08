@@ -20,6 +20,11 @@ const registerForm = document.getElementById("register-form");
 // Get the message element
 const authMessage = document.getElementById("auth-message");
 
+//2FA code section and form
+const twoFactorSection = document.getElementById("twofactor-section");
+const twoFactorForm = document.getElementById("twofactor-form");
+let pendingUsername = "";
+
 // Display a message to the user
 function displayMessage(message, isError = false) {
     authMessage.textContent = message;
@@ -78,6 +83,14 @@ loginForm.addEventListener("submit", async function(event) {
         const data = await response.json();
 
         if (data.success) {
+            //2FA code correct box
+            if (data.twoFactorRequired) {
+                pendingUsername = username;
+                loginSection.hidden = true;
+                twoFactorSection.hidden = false;
+                displayMessage(data.message || "Login code sent to your email.");
+                return;
+            }
             displayMessage(data.message || "Login successful!");
             //glb9 home page redirect from login
             window.location.href = "homePage.html";
@@ -152,5 +165,39 @@ registerForm.addEventListener("submit", async function(event) {
         console.error("Registration request failed:", error);
         displayMessage("Unable to connect to authentication service.", true
         );
+    }
+});
+
+//2FA send the emailed code to auth.php
+twoFactorForm.addEventListener("submit", async function(event) {
+    event.preventDefault();
+    const code = document.getElementById("twofactor-code").value.trim();
+    if (!/^[0-9]{6}$/.test(code)) {
+        displayMessage("Please enter the 6 digit code from your email.", true);
+        return;
+    }
+    displayMessage("Checking code...");
+    try {
+        const response = await fetch("auth.php", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                type: "verify_2fa",
+                username: pendingUsername,
+                twoFactorCode: code
+            })
+        });
+        const data = await response.json();
+        if (data.success) {
+            //2FA code was right, auth.php set the session cookie
+            window.location.href = "homePage.html";
+        } else {
+            displayMessage(data.message || "Invalid code.", true);
+        }
+    } catch (error) {
+        console.error("2FA request failed:", error);
+        displayMessage("Unable to connect to the authentication service.", true);
     }
 });

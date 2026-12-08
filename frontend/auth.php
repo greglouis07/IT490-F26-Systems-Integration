@@ -35,8 +35,10 @@ $type = $input["type"] ?? "";
 $username = trim($input["username"] ?? "");
 $password = $input["password"] ?? "";
 $email = trim($input["email"] ?? "");
+$twoFactorCode = trim((string) ($input["twoFactorCode"] ?? ""));
 
-if (!in_array($type, ["login", "register", "validate_session", "logout"], true)) {
+//if (!in_array($type, ["login", "register", "validate_session", "logout"], true)) {
+if (!in_array($type, ["login", "register", "validate_session", "logout", "verify_2fa"], true)) {
     http_response_code(400);
     echo json_encode([
         "success" => false,
@@ -46,7 +48,8 @@ if (!in_array($type, ["login", "register", "validate_session", "logout"], true))
 }
 
 //no user pass for session validation or logout
-if ($type !== "validate_session" && $type !== "logout" &&
+//if ($type !== "validate_session" && $type !== "logout" &&
+if ($type !== "validate_session" && $type !== "logout" && $type !== "verify_2fa" &&
     (!is_string($username) || !is_string($password) || $username === "" || $password === "")) 
 {
     http_response_code(400);
@@ -65,6 +68,16 @@ if  ($type ==="register" && $email === ""){
 		"message" => "Email is required to register."
 	]);
 	exit;
+}
+//verify needs username code no password
+if ($type === "verify_2fa" && ($username === "" || $twoFactorCode === ""))
+{
+    http_response_code(400);
+    echo json_encode([
+        "success" => false,
+        "message" => "Username and code are required."
+    ]);
+    exit;
 }
 
 //glb9 validate_session uses sessionId cookie instead of user and pass
@@ -128,6 +141,14 @@ if ($type === "validate_session" || $type === "logout")
         "sessionId" => $sessionId
     ];
 }
+elseif ($type === "verify_2fa")
+{
+    $request = [
+        "type" => $type,
+        "username" => $username,
+        "twoFactorCode" => $twoFactorCode
+    ];
+}
 else
 {
     $request = [
@@ -178,7 +199,8 @@ try {
     }
 
     //glb9 keep the backend sessionId in http only with cookies
-    if ($type === "login" && $response["success"] && !empty($response["sessionId"]))
+    //if ($type === "login" && $response["success"] && !empty($response["sessionId"]))
+    if (($type === "login" || $type === "verify_2fa") && $response["success"] && !empty($response["sessionId"]))
         setcookie("sessionId", $response["sessionId"],
         [
             "expires" => time() + 3600,
@@ -192,6 +214,7 @@ try {
     echo json_encode([
         "success" => (bool) $response["success"],
         "message" => $response["message"] ?? "Authentication completed.",
+        "twoFactorRequired" => $response["twoFactorRequired"] ?? false,
         "user" => $response["success"]
             ? [
                 "id" => $response["user"]["id"] ?? null,
