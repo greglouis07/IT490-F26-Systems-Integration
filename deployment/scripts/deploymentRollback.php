@@ -1,51 +1,17 @@
+
 <?php
 
+// Git Happens Deployment Rollback
+// Environment: QA
+// Local simulation only.
+
 require_once __DIR__ . "/deploymentLogger.php";
+
 echo "Git Happens Deployment Rollback\n";
 echo "Environment: QA\n";
 echo "Mode: LOCAL TEST ONLY\n";
 
 $baseDir = realpath(__DIR__ . "/..");
-
-if ($baseDir === false) {
-    exit("ERROR: Deployment directory not found.\n");
-}
-
-$backupDir = $baseDir . "/backups";
-$targetDir = $baseDir . "/local-test/frontend-qa";
-
-try {
-    if (!is_dir($backupDir)) {
-        throw new Exception("Backup directory not found.");
-    }
-
-    // Find full-directory backups only.
-    $backups = glob($backupDir . "/frontend-qa-*");
-
-    if ($backups === false) {
-        throw new Exception("Unable to read backup directory.");
-    }
-
-    $backups = array_filter($backups, function ($path) {
-        return is_dir($path) &&
-               !is_link($path) &&
-               preg_match(
-                   '/^frontend-qa-\d{8}-\d{6}-[a-f0-9]{8}$/',
-                   basename($path)
-               );
-    });
-
-    if (empty($backups)) {
-        throw new Exception("No directory backups available.");
-    }
-
-    rsort($backups, SORT_STRING);
-    $latestBackup = $backups[0];
-
-    echo "Backup found: " . basename($latestBackup) . "\n";
-
-// Read deployment information from the backup manifest.
-$backupManifestFile = $latestBackup . "/manifest.json";
 
 $rollbackInfo = [
     "deployment_id" => "unknown",
@@ -55,92 +21,316 @@ $rollbackInfo = [
     "target_server" => "frontend-qa"
 ];
 
-if (is_file($backupManifestFile)) {
-    $backupManifest = json_decode(
-        file_get_contents($backupManifestFile),
+$latestBackup = null;
+$targetDir = null;
+$recoveryDir = null;
+$currentPreserved = false;
+$rollbackCompleted = false;
+
+try {
+    if ($baseDir === false) {
+        throw new RuntimeException(
+            "Deployment directory not found."
+        );
+    }
+
+    // Read deployment configuration.
+    $configFile = $baseDir . "/config/deploymentTargets.ini";
+
+    if (!is_file($configFile)) {
+        throw new RuntimeException(
+            "Deployment target configuration not found."
+        );
+    }
+
+    $config = parse_ini_file(
+        $configFile,
+        true,
+        INI_SCANNER_RAW
+    );
+
+    if ($config === false || !isset($config["QA"])) {
+        throw new RuntimeException(
+            "Invalid QA deployment configuration."
+        );
+    }
+
+    $settings = $config["QA"];
+
+    // Prevent rollback outside the local QA simulation.
+    if (
+        ($settings["DEPLOYMENT_MODE"] ?? "") !== "local" ||
+        ($settings["ENVIRONMENT"] ?? "") !== "QA" ||
+        ($settings["TARGET_SERVER"] ?? "") !== "frontend-qa"
+    ) {
+        throw new RuntimeException(
+            "Local QA rollback is not enabled."
+        );
+    }
+
+    $localTarget = trim(
+        $settings["LOCAL_TARGET"] ?? "",
+        "\"' "
+    );
+
+    if ($localTarget !== "local-test/frontend-qa") {
+        throw new RuntimeException(
+            "Unsafe rollback destination."
+        );
+    }
+
+    $targetRoot = $baseDir . "/local-test";
+    $targetDir = $baseDir . "/" . $localTarget;
+    $backupDir = $baseDir . "/backups";
+
+    // Verify local directories are safe.
+    if (
+        !is_dir($targetRoot) ||
+        is_link($targetRoot) ||
+        !is_dir($backupDir) ||
+        is_link($backupDir)
+    ) {
+        throw new RuntimeException(
+            "Local rollback directories missing or unsafe."
+        );
+    }
+
+    if (!is_dir($targetDir) || is_link($targetDir)) {
+        throw new RuntimeException(
+            "Current QA installation missing or unsafe."
+        );
+    }
+
+    echo "SUCCESS: Local QA rollback configuration verified\n";
+
+    // Find available full-directory backups.
+    $backups = glob($backupDir . "/frontend-qa-*");
+
+    if ($backups === false) {
+        throw new RuntimeException(
+            "Could not read deployment backups."
+        );
+    }
+
+    $validBackups = [];
+
+    foreach ($backups as $backup) {
+        if (
+            !is_dir($backup) ||
+            is_link($backup) ||
+            !preg_match(
+                '/^frontend-qa-\d{8}-\d{6}-[a-f0-9]{8,16}$/',
+                basename($backup)
+            )
+        ) {
+            continue;
+        }
+
+        // Only select backups containing a manifest.
+        if (
+            is_file($backup . "/manifest.json") &&
+            !is_link($backup . "/manifest.json")
+        ) {
+            $validBackups[] = $backup;
+        }
+    }
+
+    if (empty($validBackups)) {
+        throw new RuntimeException(
+            "No valid QA directory backups available."
+        );
+    }
+
+    // Newest timestamped backup first.
+    rsort($validBackups, SORT_STRING);
+
+    $latestBackup = $validBackups[0];
+
+    echo "SUCCESS: Deployment backup found\n";
+    echo "Backup: " . basename($latestBackup) . "\n";
+
+    // Read the backup manifest.
+    $manifestFile = $latestBackup . "/manifest.json";
+
+    $manifest = json_decode(
+        file_get_contents($manifestFile),
         true,
         512,
         JSON_THROW_ON_ERROR
     );
 
-    if (!is_array($backupManifest)) {
-        throw new Exception("Invalid backup manifest.");
-    }
-
-    foreach ($rollbackInfo as $field => $default) {
-        if (isset($backupManifest[$field]) &&
-            is_string($backupManifest[$field]) &&
-            trim($backupManifest[$field]) !== "") {
-            $rollbackInfo[$field] = $backupManifest[$field];
-        }
-    }
-}
-
-if (
-    $rollbackInfo["environment"] !== "QA" ||
-    $rollbackInfo["target_server"] !== "frontend-qa"
-) {
-    throw new Exception("Backup target does not match frontend QA.");
-}
-
-    if (!is_dir($targetDir) || is_link($targetDir)) {
-        throw new Exception("Current installation is missing or unsafe.");
-    }
-
-    if (!is_file($latestBackup . "/index.html")) {
-        throw new Exception("Backup does not contain index.html.");
-    }
-
-    $recoveryDir = $baseDir . "/local-test/frontend-qa-recovery-" .
-        bin2hex(random_bytes(4));
-
-    // Preserve current installation.
-    if (!rename($targetDir, $recoveryDir)) {
-        throw new Exception("Could not preserve current installation.");
-    }
-
-    echo "SUCCESS: Current installation preserved\n";
-
-    // Restore previous application.
-    if (!rename($latestBackup, $targetDir)) {
-        // Attempt recovery if restoration fails.
-        if (!rename($recoveryDir, $targetDir)) {
-            throw new Exception(
-                "Rollback failed and automatic recovery failed. " .
-                "Current installation is preserved at: " . $recoveryDir
-            );
-        }
-
-        throw new Exception(
-            "Rollback failed. Current installation restored."
+    if (!is_array($manifest)) {
+        throw new RuntimeException(
+            "Invalid backup manifest."
         );
     }
 
-    echo "SUCCESS: Previous application restored\n";
-    echo "Recovery directory: " . basename($recoveryDir) . "\n";
-    echo "Target: frontend-qa (LOCAL SIMULATION)\n";
-    echo "Rollback completed.\n";
+    $requiredFields = [
+        "deployment_id",
+        "bundle_name",
+        "version",
+        "environment",
+        "target_server",
+        "entry_file"
+    ];
 
-logDeployment(
-    "QA-TEST-001",
-    "qa-test-v1",
-    "1.0.0",
-    "QA",
-    "frontend-qa",
-    "ROLLBACK_SUCCESS",
-    "Previous application restored from backup: " . basename($latestBackup)
-);
+    foreach ($requiredFields as $field) {
+        if (
+            !isset($manifest[$field]) ||
+            !is_string($manifest[$field]) ||
+            trim($manifest[$field]) === ""
+        ) {
+            throw new RuntimeException(
+                "Missing or invalid backup field: " . $field
+            );
+        }
+    }
+
+    // Verify backup belongs to frontend QA.
+    if (
+        $manifest["environment"] !== "QA" ||
+        $manifest["target_server"] !== "frontend-qa"
+    ) {
+        throw new RuntimeException(
+            "Backup does not belong to frontend QA."
+        );
+    }
+
+    $entryFile = $manifest["entry_file"];
+
+    if (
+        !preg_match('/^[a-zA-Z0-9_.-]+$/', $entryFile) ||
+        $entryFile === "." ||
+        $entryFile === ".." ||
+        !is_file($latestBackup . "/" . $entryFile) ||
+        is_link($latestBackup . "/" . $entryFile)
+    ) {
+        throw new RuntimeException(
+            "Backup entry file missing or unsafe."
+        );
+    }
+
+    // Verify backup contents before changing the target.
+    $iterator = new RecursiveIteratorIterator(
+        new RecursiveDirectoryIterator(
+            $latestBackup,
+            FilesystemIterator::SKIP_DOTS
+        ),
+        RecursiveIteratorIterator::SELF_FIRST
+    );
+
+    foreach ($iterator as $item) {
+        if (
+            $item->isLink() ||
+            (!$item->isFile() && !$item->isDir())
+        ) {
+            throw new RuntimeException(
+                "Unsafe file found in rollback backup."
+            );
+        }
+    }
+
+    // Store backup metadata for deployment logging.
+    foreach ($rollbackInfo as $field => $defaultValue) {
+        if (isset($manifest[$field])) {
+            $rollbackInfo[$field] = $manifest[$field];
+        }
+    }
+
+    echo "SUCCESS: Backup manifest validated\n";
+    echo "Restoring version: " . $rollbackInfo["version"] . "\n";
+
+    // Preserve the current installation.
+    $recoveryDir =
+        $targetRoot . "/frontend-qa-recovery-" .
+        bin2hex(random_bytes(8));
+
+    if (file_exists($recoveryDir) || is_link($recoveryDir)) {
+        throw new RuntimeException(
+            "Recovery directory already exists."
+        );
+    }
+
+    if (!rename($targetDir, $recoveryDir)) {
+        throw new RuntimeException(
+            "Could not preserve current installation."
+        );
+    }
+
+    $currentPreserved = true;
+
+    echo "SUCCESS: Current installation preserved\n";
+    echo "Recovery: " . basename($recoveryDir) . "\n";
+
+    // Restore the previous deployment.
+    if (!rename($latestBackup, $targetDir)) {
+        throw new RuntimeException(
+            "Could not restore previous QA deployment."
+        );
+    }
+
+    $rollbackCompleted = true;
+
+    echo "SUCCESS: Previous application restored\n";
+    echo "Version: " . $rollbackInfo["version"] . "\n";
+    echo "Target: frontend-qa (LOCAL SIMULATION)\n";
+
+    // Record successful rollback.
+    try {
+        logDeployment(
+            $rollbackInfo["deployment_id"],
+            $rollbackInfo["bundle_name"],
+            $rollbackInfo["version"],
+            "QA",
+            "frontend-qa",
+            "ROLLBACK_SUCCESS",
+            "QA application restored from backup: " .
+            basename($latestBackup)
+        );
+
+        echo "SUCCESS: Rollback logged\n";
+
+    } catch (Throwable $logError) {
+        echo "WARNING: Could not record rollback success: " .
+             $logError->getMessage() . "\n";
+    }
+
+    echo "Rollback completed.\n";
 
 } catch (Throwable $e) {
     echo "ERROR: " . $e->getMessage() . "\n";
 
+    // Recover the original application if restoration failed.
+    if (
+        $currentPreserved &&
+        !$rollbackCompleted &&
+        $recoveryDir !== null &&
+        $targetDir !== null &&
+        is_dir($recoveryDir)
+    ) {
+        echo "Attempting automatic recovery...\n";
+
+        if (
+            !file_exists($targetDir) &&
+            !is_link($targetDir) &&
+            rename($recoveryDir, $targetDir)
+        ) {
+            echo "SUCCESS: Original application restored\n";
+        } else {
+            echo "ERROR: Automatic recovery failed.\n";
+            echo "Current application preserved at: " .
+                 $recoveryDir . "\n";
+        }
+    }
+
+    // Record failed rollback.
     try {
         logDeployment(
-            $rollbackInfo["deployment_id"] ?? "unknown",
-            $rollbackInfo["bundle_name"] ?? "unknown",
-            $rollbackInfo["version"] ?? "unknown",
-            $rollbackInfo["environment"] ?? "QA",
-            $rollbackInfo["target_server"] ?? "frontend-qa",
+            $rollbackInfo["deployment_id"],
+            $rollbackInfo["bundle_name"],
+            $rollbackInfo["version"],
+            "QA",
+            "frontend-qa",
             "ROLLBACK_FAILED",
             $e->getMessage()
         );
@@ -149,7 +339,7 @@ logDeployment(
 
     } catch (Throwable $logError) {
         echo "WARNING: Could not record rollback failure: " .
-            $logError->getMessage() . "\n";
+             $logError->getMessage() . "\n";
     }
 
     exit(1);

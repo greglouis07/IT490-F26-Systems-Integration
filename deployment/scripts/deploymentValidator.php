@@ -1,22 +1,71 @@
+
 <?php
+
+// Git Happens Deployment Validator
+// Environment: QA
+// Validates deployment packages without installing files.
 
 echo "Git Happens Deployment Validator\n";
 echo "Environment: QA\n";
 echo "Mode: VALIDATION ONLY\n";
 
-$packageName = "qa-test-v1";
-$packageDir = __DIR__ . "/../packages/" . $packageName;
-$manifestFile = $packageDir . "/manifest.json";
+$baseDir = realpath(__DIR__ . "/..");
+$packageName = $argv[1] ?? "";
 
 try {
-    if (!is_dir($packageDir)) {
-        throw new Exception("Deployment package directory not found.");
+    // Validate the deployment directory.
+    if ($baseDir === false) {
+        throw new RuntimeException(
+            "Deployment directory not found."
+        );
+    }
+
+    // Validate the requested package name.
+    if (
+        !is_string($packageName) ||
+        !preg_match('/^[a-zA-Z0-9_-]+$/', $packageName)
+    ) {
+        throw new RuntimeException(
+            "Invalid or missing deployment package name."
+        );
+    }
+
+    $packagesRoot = $baseDir . "/packages";
+    $packageDir = $packagesRoot . "/" . $packageName;
+    $manifestFile = $packageDir . "/manifest.json";
+
+    // Verify the package directory.
+    if (
+        !is_dir($packagesRoot) ||
+        is_link($packagesRoot) ||
+        !is_dir($packageDir) ||
+        is_link($packageDir)
+    ) {
+        throw new RuntimeException(
+            "Deployment package directory not found or unsafe."
+        );
+    }
+
+    $packagesRealPath = realpath($packagesRoot);
+    $packageRealPath = realpath($packageDir);
+
+    if (
+        $packagesRealPath === false ||
+        $packageRealPath === false ||
+        dirname($packageRealPath) !== $packagesRealPath
+    ) {
+        throw new RuntimeException(
+            "Package is outside the allowed deployment directory."
+        );
     }
 
     echo "SUCCESS: Deployment package directory exists\n";
 
-    if (!is_file($manifestFile)) {
-        throw new Exception("Deployment manifest not found.");
+    // Verify the manifest.
+    if (!is_file($manifestFile) || is_link($manifestFile)) {
+        throw new RuntimeException(
+            "Deployment manifest missing or unsafe."
+        );
     }
 
     echo "SUCCESS: Deployment manifest exists\n";
@@ -29,9 +78,12 @@ try {
     );
 
     if (!is_array($manifest)) {
-        throw new Exception("Invalid manifest structure.");
+        throw new RuntimeException(
+            "Invalid deployment manifest structure."
+        );
     }
 
+    // Verify required manifest fields.
     $requiredFields = [
         "deployment_id",
         "bundle_name",
@@ -47,86 +99,155 @@ try {
             !is_string($manifest[$field]) ||
             trim($manifest[$field]) === ""
         ) {
-            throw new Exception("Missing or invalid field: " . $field);
+            throw new RuntimeException(
+                "Missing or invalid manifest field: " . $field
+            );
         }
     }
 
     echo "SUCCESS: Required manifest fields verified\n";
 
+    // Confirm the manifest belongs to this package.
     if ($manifest["bundle_name"] !== $packageName) {
-        throw new Exception("Bundle name does not match package directory.");
+        throw new RuntimeException(
+            "Bundle name does not match package directory."
+        );
     }
 
+    // Restrict deployments to the QA frontend.
     if (
         $manifest["environment"] !== "QA" ||
         $manifest["target_server"] !== "frontend-qa"
     ) {
-        throw new Exception("Invalid QA deployment target.");
+        throw new RuntimeException(
+            "Invalid deployment environment or target server."
+        );
     }
 
     echo "SUCCESS: QA environment and target verified\n";
 
+    // Validate deployment identifiers and version.
+    if (
+        !preg_match(
+            '/^[a-zA-Z0-9_.-]+$/',
+            $manifest["deployment_id"]
+        ) ||
+        !preg_match(
+            '/^[a-zA-Z0-9_.-]+$/',
+            $manifest["version"]
+        )
+    ) {
+        throw new RuntimeException(
+            "Invalid deployment ID or version."
+        );
+    }
+
+    // Check the main frontend entry file.
     $entryFile = $manifest["entry_file"];
 
     if (
-        basename($entryFile) !== $entryFile ||
+        !preg_match('/^[a-zA-Z0-9_.-]+$/', $entryFile) ||
         $entryFile === "." ||
         $entryFile === ".."
     ) {
-        throw new Exception("Invalid entry file path.");
+        throw new RuntimeException(
+            "Invalid deployment entry file name."
+        );
     }
 
-    $packageRealPath = realpath($packageDir);
-    $entryRealPath = realpath($packageDir . "/" . $entryFile);
+    $entryPath = $packageDir . "/" . $entryFile;
+    $entryRealPath = realpath($entryPath);
 
     if (
-        $packageRealPath === false ||
         $entryRealPath === false ||
         dirname($entryRealPath) !== $packageRealPath ||
-        !is_file($entryRealPath)
+        !is_file($entryPath) ||
+        is_link($entryPath)
     ) {
-        throw new Exception("Deployment entry file not found or unsafe.");
+        throw new RuntimeException(
+            "Deployment entry file missing or unsafe."
+        );
     }
 
     echo "SUCCESS: Deployment entry file exists\n";
-// Validate every file and directory in the deployment package.
-$files = new RecursiveIteratorIterator(
-    new RecursiveDirectoryIterator(
-        $packageDir,
-        FilesystemIterator::SKIP_DOTS
-    ),
-    RecursiveIteratorIterator::SELF_FIRST
-);
 
-foreach ($files as $file) {
-    $path = $file->getPathname();
+    // Validate every file and directory in the package.
+    $iterator = new RecursiveIteratorIterator(
+        new RecursiveDirectoryIterator(
+            $packageRealPath,
+            FilesystemIterator::SKIP_DOTS
+        ),
+        RecursiveIteratorIterator::SELF_FIRST
+    );
 
-    // Symbolic links are not allowed in deployment packages.
-    if (is_link($path)) {
-        throw new Exception("Symbolic links are not allowed: " . $path);
+    $fileCount = 0;
+    $directoryCount = 0;
+
+    foreach ($iterator as $item) {
+        $itemPath = $item->getPathname();
+
+        // Reject symbolic links.
+        if ($item->isLink()) {
+            throw new RuntimeException(
+                "Symbolic links are not allowed: " .
+                $itemPath
+            );
+        }
+
+        // Confirm each item is a regular file or directory.
+        if (!$item->isFile() && !$item->isDir()) {
+            throw new RuntimeException(
+                "Unsupported deployment package item: " .
+                $itemPath
+            );
+        }
+
+        // Prevent paths from escaping the package.
+        $itemRealPath = realpath($itemPath);
+
+        if (
+            $itemRealPath === false ||
+            !str_starts_with(
+                $itemRealPath,
+                $packageRealPath . "/"
+            )
+        ) {
+            throw new RuntimeException(
+                "Unsafe deployment package path: " .
+                $itemPath
+            );
+        }
+
+        if ($item->isDir()) {
+            $directoryCount++;
+        } else {
+            if (!is_readable($itemPath)) {
+                throw new RuntimeException(
+                    "Unreadable deployment file: " .
+                    $itemPath
+                );
+            }
+
+            $fileCount++;
+        }
     }
 
-    // Only regular files and directories are allowed.
-    if (!$file->isFile() && !$file->isDir()) {
-        throw new Exception("Unsupported package item: " . $path);
-    }
+    echo "SUCCESS: All package files validated\n";
+    echo "Files checked: " . $fileCount . "\n";
+    echo "Subdirectories checked: " . $directoryCount . "\n";
 
-    // Prevent paths from escaping the package directory.
-    $realPath = realpath($path);
-
-    if (
-        $realPath === false ||
-        !str_starts_with($realPath, $packageRealPath . DIRECTORY_SEPARATOR)
-    ) {
-        throw new Exception("Unsafe package path: " . $path);
-    }
-}
-
-echo "SUCCESS: All package files validated\n";
-    echo "SUCCESS: Package validation completed\n";
+    echo "SUCCESS: Deployment package validation completed\n";
+    echo "Package: " . $packageName . "\n";
+    echo "Version: " . $manifest["version"] . "\n";
+    echo "Target: frontend-qa\n";
     echo "No files installed.\n";
+
+    exit(0);
 
 } catch (Throwable $e) {
     echo "ERROR: " . $e->getMessage() . "\n";
+    echo "Deployment package validation failed.\n";
+    echo "No files installed.\n";
+
     exit(1);
 }
