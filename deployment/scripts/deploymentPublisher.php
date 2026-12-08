@@ -17,7 +17,7 @@ $manifest = [];
 $connection = null;
 
 // Safety switch. Publishing remains disabled until ready.
-$publishingEnabled = true;
+$publishingEnabled = false;
 
 echo "Mode: " . (
     $publishingEnabled ? "PUBLISHING ENABLED" : "VALIDATION ONLY"
