@@ -1,0 +1,15 @@
+[Unit]
+Description=Git Happens Backend QA RabbitMQ Listener
+After=network-online.target mysql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=aleen
+WorkingDirectory=/home/aleen/deployments/backend-qa/current
+ExecStart=/usr/bin/php /home/aleen/deployments/backend-qa/current/rabbitMQServer.php
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
