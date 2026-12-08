@@ -3,7 +3,8 @@
 
 // Git Happens Deployment Validator
 // Environment: QA
-// Validates deployment packages without installing files.
+// Validates frontend, backend, and DMZ packages.
+// Does not install or transfer files.
 
 echo "Git Happens Deployment Validator\n";
 echo "Environment: QA\n";
@@ -12,15 +13,32 @@ echo "Mode: VALIDATION ONLY\n";
 $baseDir = realpath(__DIR__ . "/..");
 $packageName = $argv[1] ?? "";
 
+// Approved QA deployment targets.
+$allowedTargets = [
+    "frontend-qa" => [
+        "component" => "frontend",
+        "required_files" => ["index.html"]
+    ],
+    "backend-qa" => [
+        "component" => "backend",
+        "required_files" => ["rabbitMQServer.php"]
+    ],
+    "dmz-qa" => [
+        "component" => "dmz",
+        "required_files" => []
+    ]
+];
+
 try {
-    // Validate the deployment directory.
+
+    // 1. Validate deployment directory.
     if ($baseDir === false) {
         throw new RuntimeException(
             "Deployment directory not found."
         );
     }
 
-    // Validate the requested package name.
+    // 2. Validate package name.
     if (
         !is_string($packageName) ||
         !preg_match('/^[a-zA-Z0-9_-]+$/', $packageName)
@@ -34,7 +52,7 @@ try {
     $packageDir = $packagesRoot . "/" . $packageName;
     $manifestFile = $packageDir . "/manifest.json";
 
-    // Verify the package directory.
+    // 3. Verify package directory.
     if (
         !is_dir($packagesRoot) ||
         is_link($packagesRoot) ||
@@ -61,14 +79,12 @@ try {
 
     echo "SUCCESS: Deployment package directory exists\n";
 
-    // Verify the manifest.
+    // 4. Verify manifest.
     if (!is_file($manifestFile) || is_link($manifestFile)) {
         throw new RuntimeException(
             "Deployment manifest missing or unsafe."
         );
     }
-
-    echo "SUCCESS: Deployment manifest exists\n";
 
     $manifest = json_decode(
         file_get_contents($manifestFile),
@@ -77,13 +93,18 @@ try {
         JSON_THROW_ON_ERROR
     );
 
-    if (!is_array($manifest)) {
+    if (
+        !is_array($manifest) ||
+        array_is_list($manifest)
+    ) {
         throw new RuntimeException(
             "Invalid deployment manifest structure."
         );
     }
 
-    // Verify required manifest fields.
+    echo "SUCCESS: Deployment manifest exists\n";
+
+    // 5. Validate required manifest fields.
     $requiredFields = [
         "deployment_id",
         "bundle_name",
@@ -107,26 +128,50 @@ try {
 
     echo "SUCCESS: Required manifest fields verified\n";
 
-    // Confirm the manifest belongs to this package.
+    // 6. Confirm bundle name matches directory.
     if ($manifest["bundle_name"] !== $packageName) {
         throw new RuntimeException(
             "Bundle name does not match package directory."
         );
     }
 
-    // Restrict deployments to the QA frontend.
+    // 7. Validate environment and target.
+    $targetServer = $manifest["target_server"];
+
     if (
         $manifest["environment"] !== "QA" ||
-        $manifest["target_server"] !== "frontend-qa"
+        !isset($allowedTargets[$targetServer])
     ) {
         throw new RuntimeException(
             "Invalid deployment environment or target server."
         );
     }
 
-    echo "SUCCESS: QA environment and target verified\n";
+    $targetSettings = $allowedTargets[$targetServer];
+    $expectedComponent = $targetSettings["component"];
 
-    // Validate deployment identifiers and version.
+    // Existing frontend packages may omit component.
+    // Backend and DMZ must explicitly declare it.
+    $component = $manifest["component"] ?? null;
+
+    if (
+        $component === null &&
+        $targetServer === "frontend-qa"
+    ) {
+        $component = "frontend";
+    }
+
+    if ($component !== $expectedComponent) {
+        throw new RuntimeException(
+            "Deployment component does not match target server."
+        );
+    }
+
+    echo "SUCCESS: QA target and component verified\n";
+    echo "Component: " . $component . "\n";
+    echo "Target: " . $targetServer . "\n";
+
+    // 8. Validate deployment ID and version.
     if (
         !preg_match(
             '/^[a-zA-Z0-9_.-]+$/',
@@ -142,11 +187,14 @@ try {
         );
     }
 
-    // Check the main frontend entry file.
+    // 9. Validate package entry file.
     $entryFile = $manifest["entry_file"];
 
     if (
-        !preg_match('/^[a-zA-Z0-9_.-]+$/', $entryFile) ||
+        !preg_match(
+            '/^[a-zA-Z0-9_.-]+$/',
+            $entryFile
+        ) ||
         $entryFile === "." ||
         $entryFile === ".."
     ) {
@@ -171,7 +219,41 @@ try {
 
     echo "SUCCESS: Deployment entry file exists\n";
 
-    // Validate every file and directory in the package.
+    // 10. Check component-specific required files.
+    foreach (
+        $targetSettings["required_files"] as $requiredFile
+    ) {
+        $requiredPath =
+            $packageDir . "/" . $requiredFile;
+
+        if (
+            !is_file($requiredPath) ||
+            is_link($requiredPath) ||
+            dirname(realpath($requiredPath) ?: "")
+                !== $packageRealPath
+        ) {
+            throw new RuntimeException(
+                "Missing or unsafe required file: " .
+                $requiredFile
+            );
+        }
+    }
+
+    echo "SUCCESS: Component-specific files verified\n";
+
+    // DMZ packages must contain an application entry file.
+    // The exact DMZ filename is supplied in entry_file.
+    // The manifest alone is not sufficient.
+    if (
+        $component === "dmz" &&
+        $entryFile === "manifest.json"
+    ) {
+        throw new RuntimeException(
+            "DMZ entry_file must identify an application file."
+        );
+    }
+
+    // 11. Validate all package files and directories.
     $iterator = new RecursiveIteratorIterator(
         new RecursiveDirectoryIterator(
             $packageRealPath,
@@ -194,15 +276,15 @@ try {
             );
         }
 
-        // Confirm each item is a regular file or directory.
+        // Allow only regular files and directories.
         if (!$item->isFile() && !$item->isDir()) {
             throw new RuntimeException(
-                "Unsupported deployment package item: " .
+                "Unsupported package item: " .
                 $itemPath
             );
         }
 
-        // Prevent paths from escaping the package.
+        // Prevent escaping the package directory.
         $itemRealPath = realpath($itemPath);
 
         if (
@@ -232,14 +314,22 @@ try {
         }
     }
 
+    if ($fileCount < 2) {
+        throw new RuntimeException(
+            "Package must contain a manifest and application files."
+        );
+    }
+
     echo "SUCCESS: All package files validated\n";
     echo "Files checked: " . $fileCount . "\n";
     echo "Subdirectories checked: " . $directoryCount . "\n";
 
+    // 12. Print validation summary.
     echo "SUCCESS: Deployment package validation completed\n";
     echo "Package: " . $packageName . "\n";
     echo "Version: " . $manifest["version"] . "\n";
-    echo "Target: frontend-qa\n";
+    echo "Component: " . $component . "\n";
+    echo "Target: " . $targetServer . "\n";
     echo "No files installed.\n";
 
     exit(0);
