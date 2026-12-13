@@ -1,14 +1,33 @@
 
 <?php
 
-// Git Happens QA Deployment Listener
+// Git Happens Central Deployment Listener
+require_once __DIR__ . "/dbConnection.php";
+
+// Usage: php deploymentListener.php DEV|QA|PRODUCTION
+
+$environment = strtoupper($argv[1] ?? "QA");
+
+$sections = [
+    "DEV" => "deploymentDev",
+    "QA" => "deploymentQA",
+    "PRODUCTION" => "deploymentProd"
+];
+
+if (!isset($sections[$environment])) {
+    exit("Usage: php deploymentListener.php DEV|QA|PRODUCTION\n");
+}
 
 $config = parse_ini_file(
     __DIR__ . "/../config/deploymentRabbitMQ.ini",
     true
 );
 
-$settings = $config["deploymentQA"];
+$settings = $config[$sections[$environment]] ?? null;
+
+if (!$settings) {
+    exit("ERROR: RabbitMQ configuration not found.\n");
+}
 
 $connection = new AMQPConnection([
     "host" => $settings["BROKER_HOST"],
@@ -24,11 +43,11 @@ try {
     $channel = new AMQPChannel($connection);
 
     $queue = new AMQPQueue($channel);
-    $queue->setName("deploymentQAQueue");
+    $queue->setName($settings["QUEUE"]);
 
-    echo "Connected to RabbitMQ\n";
+    echo "Connected to RabbitMQ ($environment)\n";
 
-    // Read one message without removing it from the queue.
+    // Read one deployment request.
     $message = $queue->get(AMQP_NOPARAM);
 
     if (!$message) {
@@ -38,47 +57,82 @@ try {
 
     $request = json_decode($message->getBody(), true);
 
-    if (!is_array($request)) {
-        echo "Invalid deployment message.\n";
-    } elseif (($request["environment"] ?? "") !== "QA") {
-        echo "Not a QA deployment request.\n";
+$bundleName = $request["bundle_name"] ?? "";
+$version = $request["version"] ?? null;
+$deploymentId = $request["deployment_id"] ?? null;
 
-} elseif (
-    ($request["bundle_name"] ?? "") !== "frontend-web" ||
-    !is_int($request["version"] ?? null) ||
-    $request["version"] < 1
-) {
-    echo "Unsupported deployment request.\n";
-} else {
-    $bundle = "frontend-web-v" . $request["version"] . ".tar.gz";
 
-    echo "Deploying: $bundle\n";
+    if (
+        ($request["type"] ?? "") !== "deploy" ||
+        ($request["environment"] ?? "") !== $environment ||
+        !in_array($bundleName, ["frontend-web", "backend", "dmz"], true) ||
+!is_int($version) ||
+$version < 1 ||
+!is_int($deploymentId) ||
+$deploymentId < 1
+    ) {
+        echo "ERROR: Invalid deployment request.\n";
+        $queue->nack($message->getDeliveryTag());
+        exit(1);
+    }
+
+    $bundle = "$bundleName-v$version.tar.gz";
+
+    echo "Deploying: $bundle to $environment\n";
 
     $installer = __DIR__ . "/deploymentInstaller.php";
 
     $command = escapeshellarg(PHP_BINARY) . " " .
                escapeshellarg($installer) . " " .
-               escapeshellarg($bundle);
+               escapeshellarg($bundle) . " " .
+               escapeshellarg($environment);
+
+    $output = [];
+    $status = 0;
 
     exec($command . " 2>&1", $output, $status);
 
     echo implode("\n", $output) . "\n";
 
-    if ($status === 0) {
-        $queue->ack($message->getDeliveryTag());
-        echo "SUCCESS: Deployment completed and message acknowledged.\n";
-        exit(0);
-    }
+if ($status === 0) {
+    $db = connectDeploymentDB();
 
-    echo "ERROR: Deployment failed.\n";
+    $stmt = $db->prepare("
+        UPDATE deployment_history
+        SET deployment_status = 'SUCCESS',
+            completed_at = NOW()
+        WHERE deployment_id = :deployment_id
+    ");
+
+    $stmt->execute([
+        ":deployment_id" => $request["deployment_id"]
+    ]);
+
+    $queue->ack($message->getDeliveryTag());
+    echo "SUCCESS: Deployment completed and acknowledged.\n";
+} else {
+    $db = connectDeploymentDB();
+
+    $stmt = $db->prepare("
+        UPDATE deployment_history
+        SET deployment_status = 'FAILED',
+            completed_at = NOW()
+        WHERE deployment_id = :deployment_id
+    ");
+
+    $stmt->execute([
+        ":deployment_id" => $request["deployment_id"]
+    ]);
+
+    // Reject the failed request without requeueing.
+    $queue->nack($message->getDeliveryTag());
+
+    echo "ERROR: Deployment failed and recorded in MySQL.\n";
+    exit(1);
 }
-
-// Return failed or unsupported requests to the queue.
-$queue->nack($message->getDeliveryTag(), AMQP_REQUEUE);
 } catch (Throwable $e) {
     echo "ERROR: " . $e->getMessage() . "\n";
     exit(1);
-
 } finally {
     if ($connection->isConnected()) {
         $connection->disconnect();

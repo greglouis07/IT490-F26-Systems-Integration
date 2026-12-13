@@ -6,7 +6,7 @@ require_once __DIR__ . "/createDeploymentMessage.php";
 try {
     if ($argc !== 4) {
         throw new Exception(
-            "Usage: php deploymentClient.php <bundle_name> <version> <QA|PRODUCTION>"
+"Usage: php deploymentClient.php <bundle_name> <version> <DEV|QA|PRODUCTION>"
         );
     }
 
@@ -22,9 +22,9 @@ try {
         throw new Exception("Invalid bundle version.");
     }
 
-    if (!in_array($environment, ["QA", "PRODUCTION"], true)) {
-        throw new Exception("Environment must be QA or PRODUCTION.");
-    }
+if (!in_array($environment, ["DEV", "QA", "PRODUCTION"], true)) {
+    throw new Exception("Environment must be DEV, QA, or PRODUCTION.");
+}
 
     $db = connectDeploymentDB();
 
