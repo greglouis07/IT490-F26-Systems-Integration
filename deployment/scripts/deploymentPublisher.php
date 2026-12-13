@@ -12,13 +12,17 @@ function publishDeploymentMessage(array $message): bool
 
     $environment = strtoupper($message["environment"] ?? "");
 
-    if ($environment === "QA") {
-        $section = "deploymentQA";
-    } elseif ($environment === "PRODUCTION") {
-        $section = "deploymentProd";
-    } else {
-        throw new Exception("Invalid deployment environment.");
-    }
+$sections = [
+    "DEV" => "deploymentDev",
+    "QA" => "deploymentQA",
+    "PRODUCTION" => "deploymentProd"
+];
+
+$section = $sections[$environment] ?? null;
+
+if ($section === null) {
+    throw new Exception("Invalid deployment environment.");
+}
 
     $settings = $config[$section] ?? null;
 
@@ -43,9 +47,14 @@ function publishDeploymentMessage(array $message): bool
         $exchange = new AMQPExchange($channel);
         $exchange->setName($settings["EXCHANGE"]);
 
-$routingKey = $environment === "QA"
-    ? "deployment.qa"
-    : "deployment.production";
+$routingKeys = [
+    "DEV" => "deployment.dev",
+    "QA" => "deployment.qa",
+    "PRODUCTION" => "deployment.production"
+];
+
+$routingKey = $routingKeys[$environment];
+
 $exchange->publish(
             json_encode($message, JSON_THROW_ON_ERROR),
             $routingKey,

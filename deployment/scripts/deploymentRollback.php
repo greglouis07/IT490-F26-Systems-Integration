@@ -1,12 +1,44 @@
 
 <?php
 
-// Git Happens Frontend QA Rollback
+// Git Happens Central Rollback
+// Usage: php deploymentRollback.php <component> <environment>
 
-$server = "mark@100.114.115.98";
-$deployDir = "/var/www/frontend-qa";
+$component = $argv[1] ?? "";
+$environment = strtoupper($argv[2] ?? "");
 
-// Run a command on Frontend QA.
+// Deployment targets.
+$targets = [
+    "DEV" => [
+        "frontend-web" => [
+            "mark@100.65.191.29",
+            "/home/mark/git/IT490-F26-Systems-Integration/frontend"
+        ],
+        "backend" => null,
+        "dmz" => null
+    ],
+    "QA" => [
+        "frontend-web" => [
+            "mark@100.114.115.98",
+            "/var/www/frontend-qa/current"
+        ],
+        "backend" => null,
+        "dmz" => null
+    ],
+    "PRODUCTION" => [
+        "frontend-web" => [
+            "mark@100.64.142.122",
+            "/var/www/frontend-prod/current"
+        ],
+        "backend" => [
+            "glb9@100.81.127.19",
+            "/home/glb9/git/IT490-F26-Systems-Integration/backend"
+        ],
+        "dmz" => null
+    ]
+];
+
+// Execute a command on the target VM.
 function runRemote($server, $command) {
     $output = [];
     $status = 0;
@@ -27,32 +59,46 @@ function runRemote($server, $command) {
 }
 
 try {
-// Read the backup saved by the latest deployment.
-$backup = runRemote(
-    $server,
-    "cat $deployDir/last-deployment-backup.txt"
-);
+    // Select the component and environment.
+    $target = $targets[$environment][$component] ?? null;
 
-if (!preg_match('/^current\.backup-[0-9]{8}-[0-9]{6}(-[a-f0-9]+)?$/', $backup)) {
-    throw new Exception("No valid backup found.");
-}
+    if (!$target) {
+        throw new Exception("Invalid or unconfigured deployment target.");
+    }
 
-    // Display the current and backup versions.
-    $current = runRemote(
+    [$server, $destination] = $target;
+
+    $parent = dirname($destination);
+    $current = basename($destination);
+    $record = "last-deployment-backup-$current.txt";
+
+    // Read the backup recorded by the installer.
+    $backup = runRemote(
         $server,
-        "cat $deployDir/current/manifest.json"
+        "cat " . escapeshellarg("$parent/$record")
     );
 
-    $previous = runRemote(
+    // Validate the backup name.
+    if (!preg_match(
+        '/^' . preg_quote($current, '/') . '\.backup-[0-9]{8}-[0-9]{6}$/',
+        $backup
+    )) {
+        throw new Exception("Invalid backup record.");
+    }
+
+    // Check that both directories exist.
+    runRemote(
         $server,
-        "cat " . escapeshellarg("$deployDir/$backup/manifest.json")
+        "test -d " . escapeshellarg($destination) .
+        " && test -d " . escapeshellarg("$parent/$backup")
     );
 
-    echo "Current deployment:\n$current\n\n";
-    echo "Backup selected: $backup\n";
-    echo "Version to restore:\n$previous\n\n";
+    echo "Component: $component\n";
+    echo "Environment: $environment\n";
+    echo "Server: $server\n";
+    echo "Backup selected: $backup\n\n";
 
-    // Confirm before changing the website.
+    // Ask before restoring.
     echo "Restore this backup? (yes/no): ";
     $confirm = trim(fgets(STDIN));
 
@@ -60,30 +106,26 @@ if (!preg_match('/^current\.backup-[0-9]{8}-[0-9]{6}(-[a-f0-9]+)?$/', $backup)) 
         exit("Rollback cancelled.\n");
     }
 
-    // Restore the backup and preserve the current version.
+    // Preserve the current version and restore the backup.
     $command = "set -e; " .
-        "cd $deployDir; " .
+        "cd " . escapeshellarg($parent) . "; " .
         "test -d " . escapeshellarg($backup) . "; " .
-        "test -f " . escapeshellarg("$backup/manifest.json") . "; " .
-        "test -d current; " .
-        "failed=current.failed-$(date +%Y%m%d-%H%M%S); " .
-        "test ! -e \"\$failed\"; " .
-        "mv current \"\$failed\"; " .
-        "if ! mv " . escapeshellarg($backup) . " current; then " .
-            "mv \"\$failed\" current; " .
+        "test -d " . escapeshellarg($current) . "; " .
+        'failed="' . $current . '.failed-$(date +%Y%m%d-%H%M%S)"; ' .
+        'test ! -e "$failed"; ' .
+        "mv " . escapeshellarg($current) . ' "$failed"; ' .
+        "if ! mv " . escapeshellarg($backup) . " " .
+            escapeshellarg($current) . "; then " .
+            'mv "$failed" ' . escapeshellarg($current) . "; " .
             "exit 1; " .
         "fi; " .
-        "cat current/manifest.json";
+        "rm " . escapeshellarg($record) . ";";
 
-echo runRemote($server, $command) . "\n";
+    runRemote($server, $command);
 
-// Clear the rollback record after a successful restore.
-runRemote(
-    $server,
-    "rm -f $deployDir/last-deployment-backup.txt"
-);
-
-echo "SUCCESS: Frontend QA rollback completed.\n";
+    echo "SUCCESS: Rollback completed.\n";
+    echo "Component: $component\n";
+    echo "Environment: $environment\n";
 
 } catch (Throwable $e) {
     echo "ERROR: " . $e->getMessage() . "\n";

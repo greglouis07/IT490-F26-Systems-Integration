@@ -58,6 +58,20 @@ if (!is_dir($bundleDirectory)) {
               . $bundleName . "-v" . $nextVersion . ".tar.gz";
 // Create the deployment archive.
 $archivePath = $projectRoot . "/" . $filePath;
+// Create a manifest for the package.
+$manifest = [
+    "bundle_name" => $bundleName,
+    "version" => $nextVersion
+];
+
+$manifestPath = $projectRoot . "/" . $sourceDirectory . "/manifest.json";
+
+if (file_put_contents(
+    $manifestPath,
+    json_encode($manifest, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR)
+) === false) {
+    throw new Exception("Failed to create bundle manifest.");
+}
 
 $command = "tar -czf "
     . escapeshellarg($archivePath)
