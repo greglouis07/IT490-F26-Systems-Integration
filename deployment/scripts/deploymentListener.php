@@ -3,13 +3,29 @@
 
 // Git Happens QA Deployment Listener
 
+// Git Happens Central Deployment Listener
+// Usage: php deploymentListener.php DEV|QA|PRODUCTION
+
+require_once __DIR__ . "/dbConnection.php";
+
+$environment = strtoupper($argv[1] ?? "QA");
+
+$sections = [
+    "DEV" => "deploymentDev",
+    "QA" => "deploymentQA",
+    "PRODUCTION" => "deploymentProd"
+];
+
+if (!isset($sections[$environment])) {
+    exit("Usage: php deploymentListener.php DEV|QA|PRODUCTION\n");
+}
+
 $config = parse_ini_file(
     __DIR__ . "/../config/deploymentRabbitMQ.ini",
     true
 );
 
-$settings = $config["deploymentQA"];
-
+$settings = $config[$sections[$environment]];
 $connection = new AMQPConnection([
     "host" => $settings["BROKER_HOST"],
     "port" => (int) $settings["BROKER_PORT"],
@@ -24,8 +40,7 @@ try {
     $channel = new AMQPChannel($connection);
 
     $queue = new AMQPQueue($channel);
-    $queue->setName("deploymentQAQueue");
-
+$queue->setName($settings["QUEUE"]);
     echo "Connected to RabbitMQ\n";
 
     // Read one message without removing it from the queue.
@@ -40,9 +55,8 @@ try {
 
     if (!is_array($request)) {
         echo "Invalid deployment message.\n";
-    } elseif (($request["environment"] ?? "") !== "QA") {
-        echo "Not a QA deployment request.\n";
-
+} elseif (($request["environment"] ?? "") !== $environment) {
+    echo "Deployment environment does not match.\n";
 } elseif (
     ($request["bundle_name"] ?? "") !== "frontend-web" ||
     !is_int($request["version"] ?? null) ||
@@ -56,10 +70,10 @@ try {
 
     $installer = __DIR__ . "/deploymentInstaller.php";
 
-    $command = escapeshellarg(PHP_BINARY) . " " .
-               escapeshellarg($installer) . " " .
-               escapeshellarg($bundle);
-
+$command = escapeshellarg(PHP_BINARY) . " " .
+           escapeshellarg($installer) . " " .
+           escapeshellarg($bundle) . " " .
+           escapeshellarg($environment);
     exec($command . " 2>&1", $output, $status);
 
     echo implode("\n", $output) . "\n";

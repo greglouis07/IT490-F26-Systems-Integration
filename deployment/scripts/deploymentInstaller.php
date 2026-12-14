@@ -4,8 +4,37 @@
 // Git Happens Frontend QA Installer
 
 $bundle = $argv[1] ?? "";
-$server = "mark@100.114.115.98";
-$deployDir = "/var/www/frontend-qa";
+$environment = strtoupper($argv[2] ?? "QA");
+
+$targets = [
+    "frontend-web" => [
+        "QA" => [
+            "server" => "mark@100.114.115.98",
+            "deployDir" => "/var/www/frontend-qa"
+        ],
+        "PRODUCTION" => [
+            "server" => "mark@100.64.142.122",
+            "deployDir" => "/var/www/frontend-prod"
+        ]
+    ]
+];
+
+// Identify the component from the bundle filename.
+if (!preg_match('/^(frontend-web|backend|dmz)-v[0-9]+\.tar\.gz$/', $bundle, $matches)) {
+    exit("ERROR: Invalid deployment bundle.\n");
+}
+
+$component = $matches[1];
+
+// Select the destination server.
+if (!isset($targets[$component][$environment])) {
+    exit("ERROR: Deployment target not configured for $component in $environment.\n");
+}
+
+$server = $targets[$component][$environment]["server"];
+$deployDir = $targets[$component][$environment]["deployDir"];
+
+
 $timestamp = date("Ymd-His");
 $archive = dirname(__DIR__) . "/bundles/" . $bundle;
 
@@ -56,18 +85,14 @@ try {
 
     $manifest = json_decode($manifestText ?? "", true);
 
-    if (
-        !is_array($manifest) ||
-        ($manifest["bundle_name"] ?? "") !== "frontend-web" ||
-        ($manifest["environment"] ?? "") !== "QA" ||
-        ($manifest["target_server"] ?? "") !== "frontend-qa" ||
-        ($manifest["entry_file"] ?? "") !== "index.html" ||
-        !is_int($manifest["version"] ?? null) ||
-        $bundle !== "frontend-web-v" . $manifest["version"] . ".tar.gz"
-    ) {
-        throw new Exception("Invalid Frontend QA deployment manifest.");
-    }
-
+if (
+    !is_array($manifest) ||
+    ($manifest["bundle_name"] ?? "") !== "frontend-web" ||
+    !is_int($manifest["version"] ?? null) ||
+    $bundle !== "frontend-web-v" . $manifest["version"] . ".tar.gz"
+) {
+    throw new Exception("Invalid frontend deployment manifest.");
+}
     echo "SUCCESS: Bundle validated.\n";
 
     // Transfer the archive to Frontend QA.

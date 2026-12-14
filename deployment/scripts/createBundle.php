@@ -51,12 +51,25 @@ if (!is_dir($bundleDirectory)) {
 
     $stmt = $db->prepare($versionQuery);
     $stmt->execute([":bundle_name" => $bundleName]);
+$nextVersion = (int) $stmt->fetchColumn();
+// Update the manifest before packaging the bundle.
+$manifest = [
+    "bundle_name" => $bundleName,
+    "version" => $nextVersion
+];
 
-    $nextVersion = (int) $stmt->fetchColumn();
+$manifestPath = $projectRoot . "/" . $sourceDirectory . "/manifest.json";
 
-    $filePath = "deployment/bundles/"
-              . $bundleName . "-v" . $nextVersion . ".tar.gz";
+if (file_put_contents(
+    $manifestPath,
+    json_encode($manifest, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR)
+) === false) {
+    throw new Exception("Failed to update deployment manifest.");
+}
+
 // Create the deployment archive.
+$filePath = "deployment/bundles/"
+          . $bundleName . "-v" . $nextVersion . ".tar.gz";
 $archivePath = $projectRoot . "/" . $filePath;
 
 $command = "tar -czf "
