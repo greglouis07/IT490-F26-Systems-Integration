@@ -11,13 +11,22 @@ $environment = strtoupper($argv[2] ?? "");
 $targets = [
     "DEV" => [
     "frontend-web" => ["mark@100.65.191.29", "/home/mark/git/IT490-F26-Systems-Integration/frontend"],
- "backend" => null,
-  "dmz" => null
+"backend" => [
+    "glb9@100.73.59.48",
+    "/home/glb9/git/IT490-F26-Systems-Integration/backend"
+],
+"dmz" => [
+    "rahul@100.82.213.125",
+    "/home/rahul/deployments/dmz-qa/current"
+]
     ],
     "QA" => [
     "frontend-web" => ["mark@100.114.115.98", "/var/www/frontend-qa/current"],
   "backend" => null,
-   "dmz" => null
+"dmz" => [
+    "rahul@100.104.248.107",
+    "/home/rahul/deployments/dmz-prod/current"
+]
     ],
 "PRODUCTION" => [
     "frontend-web" => [
@@ -150,7 +159,7 @@ if (
     $backup = "$current.backup-" . date("Ymd-His");
     $staging = ".deployment-staging-$current";
     $record = "$parent/last-deployment-backup-$current.txt";
-
+$previousRecord = "$record.previous";
     // Stage files without touching the running website.
     $setup = "set -e; " .
         "cd " . escapeshellarg($parent) . "; " .
@@ -173,26 +182,75 @@ if (
         "cd " . escapeshellarg($parent) . "; " .
         "test -d " . escapeshellarg($current) . "; " .
         "test ! -e " . escapeshellarg($backup) . "; " .
-        "test ! -e " . escapeshellarg($record) . "; " .
-        "test ! -e " . escapeshellarg($failedRecord) . "; " .
-        "test -w " . escapeshellarg($parent) . "; " .
+        "test ! -e " . escapeshellarg("$record.new") . "; " .
+"test ! -e " . escapeshellarg($previousRecord) . "; " .
+"if test -f " . escapeshellarg($record) . "; then " .
+    "cp " . escapeshellarg($record) . " " .
+        escapeshellarg($previousRecord) . "; " .
+"fi; " .
+
+       "test ! -e " . escapeshellarg($failedRecord) . "; " .
+      "test -w " . escapeshellarg($parent) . "; " .
         "mv " . escapeshellarg($current) . " " . escapeshellarg($backup) . "; " .
-        "if ! mv " . escapeshellarg("$staging/$source") . " " .
-            escapeshellarg($current) . "; then " .
+     "if ! mv " . escapeshellarg("$staging/$source") . " ".
+         escapeshellarg($current) . "; then " .
             "mv " . escapeshellarg($backup) . " " . escapeshellarg($current) . "; " .
             "exit 1; " .
         "fi; " .
-        "if ! printf '%s\n' " . escapeshellarg($backup) .
-            " > " . escapeshellarg($record) . "; then " .
-            "rm -f " . escapeshellarg($record) . "; " .
+        "if ! (printf '%s\n' " . escapeshellarg($backup) .
+            " > " . escapeshellarg("$record.new") . " && " .
+            "mv " . escapeshellarg("$record.new") . " " .
+                escapeshellarg($record) . "); then " .
+            "rm -f " . escapeshellarg("$record.new") . "; " .
             "mv " . escapeshellarg($current) . " " .
                 escapeshellarg($failedRecord) . "; " .
             "mv " . escapeshellarg($backup) . " " .
                 escapeshellarg($current) . "; " .
             "exit 1; " .
         "fi";
-
     runRemote($server, $activate);
+// Restart the backend consumer and recover if restart fails.
+if ($bundleName === "backend") {
+    try {
+        runRemote(
+            $server,
+            "sudo -n systemctl restart githappens-db.service && " .
+            "systemctl is-active --quiet githappens-db.service"
+        );
+
+        echo "SUCCESS: Backend database consumer restarted.\n";
+// Remove the temporary record after a successful restart.
+runRemote(
+    $server,
+    "rm -f " . escapeshellarg($previousRecord)
+);
+    } catch (Throwable $restartError) {
+        echo "ERROR: Backend restart failed. Attempting recovery.\n";
+
+        $recover = "set -e; " .
+            "cd " . escapeshellarg($parent) . "; " .
+            "mv " . escapeshellarg($current) . " " .
+                escapeshellarg($failedRecord) . "; " .
+            "mv " . escapeshellarg($backup) . " " .
+                escapeshellarg($current) . "; " .
+"if test -f " . escapeshellarg($previousRecord) . "; then " .
+    "mv " . escapeshellarg($previousRecord) . " " .
+        escapeshellarg($record) . "; " .
+"else " .
+    "rm -f " . escapeshellarg($record) . "; " .
+"fi";
+        runRemote($server, $recover);
+
+        runRemote(
+            $server,
+            "sudo -n systemctl restart githappens-db.service"
+        );
+
+        throw new Exception(
+            "Backend deployment failed; previous version restored."
+        );
+    }
+}
     echo "SUCCESS: Deployment completed.\n";
     echo "Component: $bundleName\n";
     echo "Environment: $environment\n";

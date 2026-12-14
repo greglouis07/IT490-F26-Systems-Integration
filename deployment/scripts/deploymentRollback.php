@@ -22,7 +22,10 @@ $targets = [
             "mark@100.114.115.98",
             "/var/www/frontend-qa/current"
         ],
-        "backend" => null,
+"backend" => [
+    "glb9@100.73.59.48",
+    "/home/glb9/git/IT490-F26-Systems-Integration/backend"
+],
         "dmz" => null
     ],
     "PRODUCTION" => [
@@ -122,7 +125,16 @@ try {
         "rm " . escapeshellarg($record) . ";";
 
     runRemote($server, $command);
+// Restart the database consumer after a backend rollback.
+if ($component === "backend") {
+    runRemote(
+        $server,
+        "sudo -n systemctl restart githappens-db.service && " .
+"systemctl is-active --quiet githappens-db.service"
+    );
 
+    echo "SUCCESS: Backend database consumer restarted.\n";
+}
     echo "SUCCESS: Rollback completed.\n";
     echo "Component: $component\n";
     echo "Environment: $environment\n";
