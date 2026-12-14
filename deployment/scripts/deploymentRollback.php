@@ -17,17 +17,22 @@ $targets = [
         "backend" => null,
         "dmz" => null
     ],
+
     "QA" => [
         "frontend-web" => [
             "mark@100.114.115.98",
             "/var/www/frontend-qa/current"
         ],
-"backend" => [
-    "glb9@100.73.59.48",
-    "/home/glb9/git/IT490-F26-Systems-Integration/backend"
-],
-        "dmz" => null
+        "backend" => [
+            "glb9@100.73.59.48",
+            "/home/glb9/git/IT490-F26-Systems-Integration/backend"
+        ],
+        "dmz" => [
+            "rahul@100.82.213.125",
+            "/home/rahul/deployments/dmz-qa/current"
+        ]
     ],
+
     "PRODUCTION" => [
         "frontend-web" => [
             "mark@100.64.142.122",
@@ -37,10 +42,12 @@ $targets = [
             "glb9@100.81.127.19",
             "/home/glb9/git/IT490-F26-Systems-Integration/backend"
         ],
-        "dmz" => null
+        "dmz" => [
+            "rahul@100.104.248.107",
+            "/home/rahul/deployments/dmz-prod/current"
+        ]
     ]
 ];
-
 // Execute a command on the target VM.
 function runRemote($server, $command) {
     $output = [];
