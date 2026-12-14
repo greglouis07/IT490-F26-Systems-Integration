@@ -15,8 +15,8 @@ try {
                 dh.completed_at
               FROM deployment_history dh
               JOIN bundles b ON dh.bundle_id = b.bundle_id
-              ORDER BY dh.deployment_id DESC";
-
+              ORDER BY dh.deployment_id DESC
+		LIMIT 5";
     $stmt = $db->query($query);
     $deployments = $stmt->fetchAll();
 

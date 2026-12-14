@@ -226,11 +226,6 @@ if ($bundleName === "backend") {
         );
 
         echo "SUCCESS: Backend database consumer restarted.\n";
-// Remove the temporary record after a successful restart.
-runRemote(
-    $server,
-    "rm -f " . escapeshellarg($previousRecord)
-);
     } catch (Throwable $restartError) {
         echo "ERROR: Backend restart failed. Attempting recovery.\n";
 
@@ -259,7 +254,12 @@ runRemote(
     }
 }
     echo "SUCCESS: Deployment completed.\n";
-    echo "Component: $bundleName\n";
+// Remove the temporary record after successful deployment.
+runRemote(
+    $server,
+    "rm -f " . escapeshellarg($previousRecord)
+);
+ echo "Component: $bundleName\n";
     echo "Environment: $environment\n";
     echo "Server: $server\n";
     echo "Backup: $backup\n";
