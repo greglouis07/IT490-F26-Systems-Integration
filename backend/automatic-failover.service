@@ -1,0 +1,14 @@
+[Unit]
+Description=MySQL automatic failover monitor
+After=mysql.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+ExecStart=/home/aleen/git/IT490-F26-Systems-Integration/backend/automatic-failover.sh monitor
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
