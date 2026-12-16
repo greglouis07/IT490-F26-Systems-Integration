@@ -8,6 +8,7 @@ shared/logger.ini
 deployment/config/deploymentRabbitMQ.ini
 deployment/scripts/*.bak
 deployment/scripts/*.bak
+backend/automatic-failover.conf
 
 # Deployment runtime files
 /deployment/packages/*
